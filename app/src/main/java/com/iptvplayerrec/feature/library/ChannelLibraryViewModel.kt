@@ -50,6 +50,7 @@ class ChannelLibraryViewModel(
     val favoriteOnly = MutableStateFlow(false)
     val selectedSection = MutableStateFlow(LibrarySection.LIVE)
     private val mutableRefreshState = MutableStateFlow<RefreshUiState>(RefreshUiState.Idle)
+    private val entryContextTracker = CatalogEntryContextTracker()
     val refreshState: StateFlow<RefreshUiState> = mutableRefreshState
 
     val categories: StateFlow<List<ChannelCategory>> = selectedSection
@@ -102,6 +103,7 @@ class ChannelLibraryViewModel(
 
     fun applyEntryContext(context: CatalogEntryContext) {
         if (context.profileId != profileId) return
+        if (!entryContextTracker.shouldApply(context)) return
         selectedSection.value = context.section
         search.value = ""
         when (val filter = context.filter) {

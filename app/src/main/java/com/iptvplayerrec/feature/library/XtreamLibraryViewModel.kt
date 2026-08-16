@@ -84,6 +84,7 @@ class XtreamLibraryViewModel(
     val favoriteOnly = MutableStateFlow(false)
     val recentlyAddedOnly = MutableStateFlow(false)
     private val mutableRefreshState = MutableStateFlow<RefreshUiState>(RefreshUiState.Idle)
+    private val entryContextTracker = CatalogEntryContextTracker()
     val refreshState: StateFlow<RefreshUiState> = mutableRefreshState
     val syncStage = repository.syncStates.map { it[profileId] }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -153,6 +154,7 @@ class XtreamLibraryViewModel(
 
     fun applyEntryContext(context: CatalogEntryContext) {
         if (context.profileId != profileId) return
+        if (!entryContextTracker.shouldApply(context)) return
         selectedSection.value = context.section
         search.value = ""
         when (val filter = context.filter) {

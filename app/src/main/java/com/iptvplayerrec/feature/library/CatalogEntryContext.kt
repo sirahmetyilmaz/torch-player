@@ -15,6 +15,16 @@ data class CatalogEntryContext(
     val filter: CatalogInitialFilter,
 )
 
+class CatalogEntryContextTracker {
+    private var lastContext: CatalogEntryContext? = null
+
+    fun shouldApply(context: CatalogEntryContext): Boolean {
+        if (lastContext == context) return false
+        lastContext = context
+        return true
+    }
+}
+
 enum class HomeCatalogTarget {
     LIVE,
     FAVORITE_LIVE,

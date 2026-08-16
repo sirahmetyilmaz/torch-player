@@ -97,6 +97,7 @@ class PlaylistRepository(
         contentType: ContentType,
         favoriteOnly: Boolean = false,
         excludedGroups: List<String> = emptyList(),
+        excludeGermanTitlePrefixes: Boolean = false,
         limit: Int = HOME_PREVIEW_LIMIT,
     ): Flow<List<ChannelListItem>> {
         require(limit in 1..50)
@@ -105,9 +106,12 @@ class PlaylistRepository(
             contentType.name,
             favoriteOnly,
             excludedGroups.ifEmpty { listOf(HOME_FILTER_SENTINEL) },
+            excludeGermanTitlePrefixes,
             limit,
         )
     }
+
+    fun observeChannelFavorite(channelId: Long): Flow<Boolean> = dao.observeChannelFavorite(channelId)
 
     suspend fun getProfile(profileId: Long): PlaylistProfileEntity? = dao.getProfile(profileId)
 

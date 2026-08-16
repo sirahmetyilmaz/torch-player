@@ -136,6 +136,7 @@ class HomeViewModel(
                     type,
                     favorites,
                     excludedGroups = excludedGroups,
+                    excludeGermanTitlePrefixes = !favorites,
                 )
             }.map { items ->
                 items.map { HomePreviewItem.M3u(it, type) }
@@ -150,14 +151,17 @@ class HomeViewModel(
                         profileId,
                         favorites,
                         excludedCategoryIds = excludedIds,
+                        excludeGermanTitlePrefixes = !favorites,
                     ).map { items -> items.map(HomePreviewItem::Live) }
                     ContentType.MOVIE -> xtreamRepository.observeMoviePreview(
                         profileId,
                         excludedCategoryIds = excludedIds,
+                        excludeGermanTitlePrefixes = !favorites,
                     ).map { items -> items.map(HomePreviewItem::Movie) }
                     ContentType.SERIES -> xtreamRepository.observeSeriesPreview(
                         profileId,
                         excludedCategoryIds = excludedIds,
+                        excludeGermanTitlePrefixes = !favorites,
                     ).map { items -> items.map(HomePreviewItem::Series) }
                     ContentType.UNKNOWN -> error("UNKNOWN home preview is not supported")
                 }

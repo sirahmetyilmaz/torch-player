@@ -39,6 +39,8 @@ import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.Brightness6
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Forward10
+import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Info
@@ -119,6 +121,7 @@ import com.iptvplayerrec.playback.backDestination
 import com.iptvplayerrec.playback.clampSeekPosition
 import com.iptvplayerrec.playback.capabilities
 import com.iptvplayerrec.playback.formatMediaTime
+import com.iptvplayerrec.playback.formatPlaybackSpeed
 import com.iptvplayerrec.playback.resolveGestureDirection
 import com.iptvplayerrec.playback.nextOrientationTarget
 import com.iptvplayerrec.playback.toMedia3ResizeMode
@@ -149,6 +152,7 @@ fun ChannelPlayerScreen(
     val recoveryState by viewModel.recoveryState.collectAsStateWithLifecycle()
     val channelChange by viewModel.channelChange.collectAsStateWithLifecycle()
     val resumePrompt by viewModel.resumePrompt.collectAsStateWithLifecycle()
+    val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
     val snapshot by viewModel.controller.snapshot.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
@@ -331,8 +335,15 @@ fun ChannelPlayerScreen(
                     contentType = contentType,
                     isFullscreen = isFullscreen,
                     supportsPictureInPicture = supportsPictureInPicture,
+                    playbackSpeed = snapshot.playbackSpeed,
+                    isFavorite = isFavorite,
                     onBack = ::handleBack,
                     onPictureInPicture = onEnterPictureInPicture,
+                    onPlaybackSpeed = {
+                        activeSheet = PlayerMenuPage.SPEED
+                        showControls()
+                    },
+                    onToggleFavorite = viewModel::toggleFavorite,
                     onFullscreen = {
                         showControls()
                         onFullscreenChange(
@@ -639,8 +650,12 @@ private fun PlayerTopBar(
     contentType: PlayerContentType,
     isFullscreen: Boolean,
     supportsPictureInPicture: Boolean,
+    playbackSpeed: Float,
+    isFavorite: Boolean,
     onBack: () -> Unit,
     onPictureInPicture: () -> Unit,
+    onPlaybackSpeed: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onFullscreen: () -> Unit,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
@@ -669,6 +684,23 @@ private fun PlayerTopBar(
                 color = Color.White.copy(alpha = 0.72f),
                 style = MaterialTheme.typography.labelMedium,
             )
+        }
+        IconButton(onClick = onToggleFavorite) {
+            Icon(
+                if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                stringResource(if (isFavorite) R.string.remove_from_favorites else R.string.add_to_favorites),
+                tint = Color.White,
+            )
+        }
+        if (contentType != PlayerContentType.LIVE) {
+            TextButton(onClick = onPlaybackSpeed) {
+                Text(
+                    formatPlaybackSpeed(playbackSpeed),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
+            }
         }
         if (supportsPictureInPicture) {
             IconButton(onClick = onPictureInPicture) {

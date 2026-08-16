@@ -315,28 +315,34 @@ class XtreamRepository(
         favorites: Boolean = false,
         limit: Int = HOME_PREVIEW_LIMIT,
         excludedCategoryIds: List<String> = emptyList(),
+        excludeGermanTitlePrefixes: Boolean = false,
     ) = dao.observeLivePreview(
         profileId,
         favorites,
         excludedCategoryIds.ifEmpty { listOf(HOME_FILTER_SENTINEL) },
+        excludeGermanTitlePrefixes,
         limit.also { require(it in 1..50) },
     )
     fun observeMoviePreview(
         profileId: Long,
         limit: Int = HOME_PREVIEW_LIMIT,
         excludedCategoryIds: List<String> = emptyList(),
+        excludeGermanTitlePrefixes: Boolean = false,
     ) = dao.observeMoviePreview(
         profileId,
         excludedCategoryIds.ifEmpty { listOf(HOME_FILTER_SENTINEL) },
+        excludeGermanTitlePrefixes,
         limit.also { require(it in 1..50) },
     )
     fun observeSeriesPreview(
         profileId: Long,
         limit: Int = HOME_PREVIEW_LIMIT,
         excludedCategoryIds: List<String> = emptyList(),
+        excludeGermanTitlePrefixes: Boolean = false,
     ) = dao.observeSeriesPreview(
         profileId,
         excludedCategoryIds.ifEmpty { listOf(HOME_FILTER_SENTINEL) },
+        excludeGermanTitlePrefixes,
         limit.also { require(it in 1..50) },
     )
     fun observeFavorite(profileId: Long, type: ContentType, contentId: Long) =
@@ -511,6 +517,9 @@ class XtreamRepository(
             ),
         )
     }
+
+    suspend fun episodeSeriesId(profileId: Long, episodeId: Long): Long? =
+        dao.getEpisode(profileId, episodeId)?.providerSeriesId
 
     private suspend fun authenticate(server: String, credentials: XtreamCredentials) = try {
         apiClient.authenticate(server, credentials)

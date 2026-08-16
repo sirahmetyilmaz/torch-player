@@ -134,6 +134,12 @@ class PlaybackStallDetector(
 
 val SupportedPlaybackSpeeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
+fun shouldReplacePersistedProgress(playbackStarted: Boolean, positionMs: Long, durationMs: Long?): Boolean =
+    playbackStarted && WatchProgressPolicy.isMeaningful(positionMs, durationMs)
+
+fun formatPlaybackSpeed(speed: Float): String =
+    if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x"
+
 data class PlayerCapabilities(
     val showsVodControls: Boolean,
     val supportsSeekGestures: Boolean,

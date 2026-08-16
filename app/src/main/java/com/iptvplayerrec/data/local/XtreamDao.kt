@@ -192,6 +192,13 @@ interface XtreamDao {
         WHERE l.profile_id = :profileId
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
           AND (l.provider_category_id IS NULL OR l.provider_category_id NOT IN (:excludedCategoryIds))
+          AND (:excludeGermanTitlePrefixes = 0 OR NOT (
+              l.normalized_name LIKE 'de |%' OR l.normalized_name LIKE 'de:%'
+              OR l.normalized_name LIKE 'de -%' OR l.normalized_name LIKE '[de]%'
+              OR l.normalized_name LIKE '(de)%' OR l.normalized_name LIKE 'ger |%'
+              OR l.normalized_name LIKE 'ger:%' OR l.normalized_name LIKE 'ger -%'
+              OR l.normalized_name LIKE '[ger]%' OR l.normalized_name LIKE '(ger)%'
+          ))
         ORDER BY CASE WHEN COALESCE(u.is_favorite, 0) = 1 THEN 0 ELSE 1 END,
                  CASE WHEN l.channel_number IS NULL THEN 1 ELSE 0 END,
                  l.channel_number, l.normalized_name
@@ -202,6 +209,7 @@ interface XtreamDao {
         profileId: Long,
         favoriteOnly: Boolean,
         excludedCategoryIds: List<String>,
+        excludeGermanTitlePrefixes: Boolean,
         limit: Int,
     ): Flow<List<XtreamLiveListItem>>
 
@@ -218,6 +226,13 @@ interface XtreamDao {
          AND u.provider_content_id = m.provider_stream_id
         WHERE m.profile_id = :profileId AND m.added_at IS NOT NULL
           AND (m.provider_category_id IS NULL OR m.provider_category_id NOT IN (:excludedCategoryIds))
+          AND (:excludeGermanTitlePrefixes = 0 OR NOT (
+              m.normalized_name LIKE 'de |%' OR m.normalized_name LIKE 'de:%'
+              OR m.normalized_name LIKE 'de -%' OR m.normalized_name LIKE '[de]%'
+              OR m.normalized_name LIKE '(de)%' OR m.normalized_name LIKE 'ger |%'
+              OR m.normalized_name LIKE 'ger:%' OR m.normalized_name LIKE 'ger -%'
+              OR m.normalized_name LIKE '[ger]%' OR m.normalized_name LIKE '(ger)%'
+          ))
         ORDER BY m.added_at DESC, m.provider_stream_id DESC
         LIMIT :limit
         """,
@@ -225,6 +240,7 @@ interface XtreamDao {
     fun observeMoviePreview(
         profileId: Long,
         excludedCategoryIds: List<String>,
+        excludeGermanTitlePrefixes: Boolean,
         limit: Int,
     ): Flow<List<MovieListItem>>
 
@@ -238,6 +254,13 @@ interface XtreamDao {
          AND u.provider_content_id = s.provider_series_id
         WHERE s.profile_id = :profileId AND s.last_modified IS NOT NULL
           AND (s.provider_category_id IS NULL OR s.provider_category_id NOT IN (:excludedCategoryIds))
+          AND (:excludeGermanTitlePrefixes = 0 OR NOT (
+              s.normalized_name LIKE 'de |%' OR s.normalized_name LIKE 'de:%'
+              OR s.normalized_name LIKE 'de -%' OR s.normalized_name LIKE '[de]%'
+              OR s.normalized_name LIKE '(de)%' OR s.normalized_name LIKE 'ger |%'
+              OR s.normalized_name LIKE 'ger:%' OR s.normalized_name LIKE 'ger -%'
+              OR s.normalized_name LIKE '[ger]%' OR s.normalized_name LIKE '(ger)%'
+          ))
         ORDER BY s.last_modified DESC, s.provider_series_id DESC
         LIMIT :limit
         """,
@@ -245,6 +268,7 @@ interface XtreamDao {
     fun observeSeriesPreview(
         profileId: Long,
         excludedCategoryIds: List<String>,
+        excludeGermanTitlePrefixes: Boolean,
         limit: Int,
     ): Flow<List<SeriesListItem>>
 

@@ -14,4 +14,11 @@ class HomeLanguagePolicyTest {
         listOf("Evde Tek Başına", "Derin", "Dede", "Gerilim", "Türkiye")
             .forEach { assertFalse(it, HomeLanguagePolicy.isGermanCategory(it)) }
     }
+
+    @Test fun explicitGermanTitlePrefixesAreExcludedWithoutSubstringFalsePositives() {
+        listOf("DE | Film", "DE: Film", "DE - Film", "[DE] Film", "(DE) Film", "GER | Film", "[GER] Film")
+            .forEach { assertTrue(it, HomeLanguagePolicy.isGermanTitlePrefix(it)) }
+        listOf("Deniz", "Derin", "Evde Tek Başına", "Gerilim")
+            .forEach { assertFalse(it, HomeLanguagePolicy.isGermanTitlePrefix(it)) }
+    }
 }

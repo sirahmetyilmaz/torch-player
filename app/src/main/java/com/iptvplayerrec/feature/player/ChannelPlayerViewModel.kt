@@ -33,10 +33,12 @@ interface PlayerScreenViewModel {
     val recoveryState: StateFlow<PlaybackRecoveryUiState>
     val channelChange: StateFlow<ChannelChangeUiState?>
     val resumePrompt: StateFlow<ResumePlaybackPrompt?>
+    val isFavorite: StateFlow<Boolean>
     fun previousLiveChannel()
     fun nextLiveChannel()
     fun onUserSeek()
     fun retryManually()
+    fun toggleFavorite()
     fun onAppBackgrounded()
     fun onPictureInPictureChanged(isInPictureInPicture: Boolean)
     fun resumePlayback()
@@ -72,6 +74,9 @@ class ChannelPlayerViewModel(
     private val mutableChannelChange = MutableStateFlow<ChannelChangeUiState?>(null)
     override val channelChange: StateFlow<ChannelChangeUiState?> = mutableChannelChange.asStateFlow()
     override val resumePrompt = MutableStateFlow<ResumePlaybackPrompt?>(null).asStateFlow()
+    override val isFavorite: StateFlow<Boolean> = currentChannelId
+        .flatMapLatest(repository::observeChannelFavorite)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     private var channelChangeJob: Job? = null
     private var selectionGeneration = 0L
 
@@ -89,6 +94,12 @@ class ChannelPlayerViewModel(
     override fun nextLiveChannel() = changeLiveChannel(LiveChannelDirection.NEXT)
     override fun onUserSeek() = recoveryManager.onUserSeek()
     override fun retryManually() = recoveryManager.retryManually()
+    override fun toggleFavorite() {
+        val selected = channel.value ?: return
+        viewModelScope.launch {
+            repository.setFavorite(selected.profileId, selected.providerKey, !isFavorite.value)
+        }
+    }
 
     private fun changeLiveChannel(direction: LiveChannelDirection) {
         if (contentType.value != PlayerContentType.LIVE) return

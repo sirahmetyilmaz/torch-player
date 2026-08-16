@@ -147,7 +147,7 @@
     <string name="subtitle_options">Altyazı seçenekleri</string>
     <string name="playback_speed">Oynatma hızı</string>
     <string name="temporary_2x_speed">2x hız</string>
-    <string name="temporary_2x_badge">2</string>
+    <string name="temporary_2x_badge">2x</string>
     <string name="aspect_ratio">Görüntü modu</string>
     <string name="default_track">Varsayılan</string>
     <string name="subtitles_off">Kapalı</string>

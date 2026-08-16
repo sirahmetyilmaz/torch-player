@@ -43,6 +43,8 @@ class PlayerUiLogicTest {
 
     @Test fun speedOptionsAndTrackLabelsAreStable() {
         assertEquals(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f), SupportedPlaybackSpeeds)
+        assertEquals("1x", formatPlaybackSpeed(1f))
+        assertEquals("1.25x", formatPlaybackSpeed(1.25f))
         assertEquals("Türkçe · mp4a", trackDisplayLabel(null, "tr", "mp4a.40.2", 0))
         assertEquals("Ana Ses · ac-3", trackDisplayLabel("Ana Ses", "tr", "ac-3", 0))
     }
@@ -144,5 +146,12 @@ class PlayerUiLogicTest {
                 force = true,
             ),
         )
+    }
+
+    @Test fun resumeExitBeforeReliablePlaybackKeepsPersistedProgress() {
+        assertFalse(shouldReplacePersistedProgress(playbackStarted = false, positionMs = 0L, durationMs = null))
+        assertFalse(shouldReplacePersistedProgress(playbackStarted = true, positionMs = 0L, durationMs = null))
+        assertFalse(shouldReplacePersistedProgress(playbackStarted = true, positionMs = 5_000L, durationMs = 600_000L))
+        assertTrue(shouldReplacePersistedProgress(playbackStarted = true, positionMs = 42_000L, durationMs = 600_000L))
     }
 }

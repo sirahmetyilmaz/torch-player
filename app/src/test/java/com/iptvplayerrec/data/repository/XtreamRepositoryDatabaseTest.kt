@@ -257,16 +257,19 @@ class XtreamRepositoryDatabaseTest {
             liveStreams = listOf(
                 live.copy(providerStreamId = 10, name = "Deutsch Live", providerCategoryId = "de-live"),
                 live.copy(providerStreamId = 11, name = "Türkçe Live", providerCategoryId = "tr-live"),
+                live.copy(providerStreamId = 12, name = "DE | Başlık Live", providerCategoryId = "tr-live"),
             ),
             movieCategories = listOf(XtreamCategory("de-movie", "GERMAN"), XtreamCategory("tr-movie", "Aksiyon")),
             movies = listOf(
                 movie.copy(providerStreamId = 20, name = "Deutsch Film", providerCategoryId = "de-movie"),
                 movie.copy(providerStreamId = 21, name = "Türkçe Film", providerCategoryId = "tr-movie"),
+                movie.copy(providerStreamId = 22, name = "[DE] Başlık Film", providerCategoryId = "tr-movie"),
             ),
             seriesCategories = listOf(XtreamCategory("de-series", "DEUTSCH"), XtreamCategory("tr-series", "Drama")),
             series = listOf(
                 series.copy(providerSeriesId = 30, name = "Deutsch Serie", providerCategoryId = "de-series"),
                 series.copy(providerSeriesId = 31, name = "Türkçe Dizi", providerCategoryId = "tr-series"),
+                series.copy(providerSeriesId = 32, name = "GER - Başlık Dizi", providerCategoryId = "tr-series"),
             ),
         )
         val profileId = repository.addSource("Dil", "http://example.test", "user", "pass")
@@ -278,15 +281,15 @@ class XtreamRepositoryDatabaseTest {
 
         assertEquals(
             listOf("Türkçe Live"),
-            repository.observeLivePreview(profileId, excludedCategoryIds = excluded(ContentType.LIVE)).first().map { it.name },
+            repository.observeLivePreview(profileId, excludedCategoryIds = excluded(ContentType.LIVE), excludeGermanTitlePrefixes = true).first().map { it.name },
         )
         assertEquals(
             listOf("Türkçe Film"),
-            repository.observeMoviePreview(profileId, excludedCategoryIds = excluded(ContentType.MOVIE)).first().map { it.name },
+            repository.observeMoviePreview(profileId, excludedCategoryIds = excluded(ContentType.MOVIE), excludeGermanTitlePrefixes = true).first().map { it.name },
         )
         assertEquals(
             listOf("Türkçe Dizi"),
-            repository.observeSeriesPreview(profileId, excludedCategoryIds = excluded(ContentType.SERIES)).first().map { it.name },
+            repository.observeSeriesPreview(profileId, excludedCategoryIds = excluded(ContentType.SERIES), excludeGermanTitlePrefixes = true).first().map { it.name },
         )
 
         repository.toggleFavorite(profileId, ContentType.LIVE, 10, true)

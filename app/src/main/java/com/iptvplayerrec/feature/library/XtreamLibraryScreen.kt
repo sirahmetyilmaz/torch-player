@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,12 +47,13 @@ import com.iptvplayerrec.R
 import com.iptvplayerrec.data.repository.XtreamSyncStage
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
+import com.iptvplayerrec.playback.LiveBrowseContext
 
 @Composable
 fun XtreamLibraryScreen(
     viewModel: XtreamLibraryViewModel,
     section: LibrarySection,
-    onLiveSelected: (Long) -> Unit,
+    onLiveSelected: (Long, LiveBrowseContext) -> Unit,
     onMovieSelected: (Long) -> Unit,
     onSeriesSelected: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -63,6 +66,7 @@ fun XtreamLibraryScreen(
     val count by viewModel.contentCount.collectAsStateWithLifecycle()
     val syncStage by viewModel.syncStage.collectAsStateWithLifecycle()
     val content = viewModel.items.collectAsLazyPagingItems()
+    val liveContext = if (search.isBlank()) LiveBrowseContext(category, favoriteOnly) else LiveBrowseContext()
 
     Column(modifier.fillMaxSize()) {
         Surface(
@@ -133,7 +137,7 @@ fun XtreamLibraryScreen(
                         (content[index] as? XtreamLibraryItem.Live)?.let { item ->
                             XtreamLiveRow(
                                 item,
-                                onOpen = { onLiveSelected(item.contentId) },
+                                onOpen = { onLiveSelected(item.contentId, liveContext) },
                                 onFavorite = { viewModel.toggleFavorite(item) },
                             )
                         }
@@ -161,7 +165,8 @@ fun XtreamLibraryScreen(
                                     when (item) {
                                         is XtreamLibraryItem.Movie -> onMovieSelected(item.contentId)
                                         is XtreamLibraryItem.Series -> onSeriesSelected(item.contentId)
-                                        is XtreamLibraryItem.Live -> onLiveSelected(item.contentId)
+                                        is XtreamLibraryItem.Live ->
+                                            onLiveSelected(item.contentId, LiveBrowseContext())
                                     }
                                 },
                                 onFavorite = { viewModel.toggleFavorite(item) },
@@ -252,6 +257,12 @@ private fun XtreamPosterCard(item: XtreamLibraryItem, onOpen: () -> Unit, onFavo
             Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
                 CatalogFavoriteButton(item.isFavorite, onFavorite)
             }
+        }
+        item.watchProgress?.let { progress ->
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().padding(top = 5.dp).height(3.dp),
+            )
         }
         Text(
             item.name,

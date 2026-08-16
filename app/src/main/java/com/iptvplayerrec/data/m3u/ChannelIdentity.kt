@@ -1,5 +1,6 @@
 package com.iptvplayerrec.data.m3u
 
+import com.iptvplayerrec.data.search.SearchNormalizer
 import java.net.URI
 import java.security.MessageDigest
 import java.text.Normalizer
@@ -44,7 +45,7 @@ object ChannelIdentity {
         return result.concatToString()
     }
 
-    fun normalizedSearchName(value: String): String = normalize(value)
+    fun normalizedSearchName(value: String): String = SearchNormalizer.normalize(value)
 
     private fun normalize(value: String?): String {
         val normalized = Normalizer.normalize(value.orEmpty().trim(), Normalizer.Form.NFKC)

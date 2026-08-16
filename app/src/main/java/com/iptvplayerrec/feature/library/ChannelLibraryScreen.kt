@@ -46,12 +46,13 @@ import com.iptvplayerrec.data.repository.PlaylistSyncState
 import com.iptvplayerrec.feature.source.syncStageText
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
+import com.iptvplayerrec.playback.LiveBrowseContext
 
 @Composable
 fun ChannelLibraryScreen(
     viewModel: ChannelLibraryViewModel,
     section: LibrarySection,
-    onChannelSelected: (Long) -> Unit,
+    onChannelSelected: (Long, LiveBrowseContext) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val categories by viewModel.categories.collectAsStateWithLifecycle()
@@ -61,6 +62,11 @@ fun ChannelLibraryScreen(
     val contentCount by viewModel.contentCount.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     val channels = viewModel.channels.collectAsLazyPagingItems()
+    val liveContext = if (search.isBlank()) {
+        LiveBrowseContext(selectedCategory, favoriteOnly)
+    } else {
+        LiveBrowseContext()
+    }
 
     Column(modifier.fillMaxSize()) {
         Surface(
@@ -122,7 +128,9 @@ fun ChannelLibraryScreen(
                         key = { index -> channels[index]?.id ?: index },
                     ) { index ->
                         channels[index]?.let { item ->
-                            M3uLiveRow(item, { onChannelSelected(item.id) }) { viewModel.toggleFavorite(item) }
+                            M3uLiveRow(item, { onChannelSelected(item.id, liveContext) }) {
+                                viewModel.toggleFavorite(item)
+                            }
                         }
                     }
                     if (channels.loadState.append is LoadState.Loading) {
@@ -142,7 +150,9 @@ fun ChannelLibraryScreen(
                         key = { index -> channels[index]?.id ?: index },
                     ) { index ->
                         channels[index]?.let { item ->
-                            M3uPosterCard(item, { onChannelSelected(item.id) }) { viewModel.toggleFavorite(item) }
+                            M3uPosterCard(item, { onChannelSelected(item.id, LiveBrowseContext()) }) {
+                                viewModel.toggleFavorite(item)
+                            }
                         }
                     }
                     if (channels.loadState.append is LoadState.Loading) {

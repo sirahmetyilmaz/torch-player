@@ -12,6 +12,7 @@ import com.iptvplayerrec.data.local.XtreamCategoryItem
 import com.iptvplayerrec.data.local.XtreamLiveListItem
 import com.iptvplayerrec.data.repository.PlaylistRepository
 import com.iptvplayerrec.data.repository.XtreamRepository
+import com.iptvplayerrec.playback.WatchProgressPolicy
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
@@ -32,6 +33,8 @@ sealed interface XtreamLibraryItem {
     val imageUrl: String?
     val isFavorite: Boolean
     val rating: Double?
+    val watchProgress: Float?
+    val watchCompleted: Boolean
 
     data class Live(val value: XtreamLiveListItem) : XtreamLibraryItem {
         override val contentId = value.providerStreamId
@@ -39,6 +42,8 @@ sealed interface XtreamLibraryItem {
         override val imageUrl = value.imageUrl
         override val isFavorite = value.isFavorite
         override val rating: Double? = null
+        override val watchProgress: Float? = null
+        override val watchCompleted = false
     }
 
     data class Movie(val value: MovieListItem) : XtreamLibraryItem {
@@ -47,6 +52,11 @@ sealed interface XtreamLibraryItem {
         override val imageUrl = value.imageUrl
         override val isFavorite = value.isFavorite
         override val rating = value.rating
+        override val watchProgress = WatchProgressPolicy.progressFraction(
+            value.watchPositionMs,
+            value.watchDurationMs,
+        )
+        override val watchCompleted = value.watchCompleted
     }
 
     data class Series(val value: SeriesListItem) : XtreamLibraryItem {
@@ -55,6 +65,8 @@ sealed interface XtreamLibraryItem {
         override val imageUrl = value.imageUrl
         override val isFavorite = value.isFavorite
         override val rating = value.rating
+        override val watchProgress: Float? = null
+        override val watchCompleted = false
     }
 }
 

@@ -2,6 +2,7 @@ package com.iptvplayerrec.data.local
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Embedded
 import androidx.room.ForeignKey
 import androidx.room.Index
 
@@ -219,7 +220,10 @@ data class EpisodeEntity(
     tableName = "content_user_states",
     primaryKeys = ["profile_id", "content_type", "provider_content_id"],
     foreignKeys = [ForeignKey(entity = PlaylistProfileEntity::class, parentColumns = ["id"], childColumns = ["profile_id"], onDelete = ForeignKey.CASCADE)],
-    indices = [Index("profile_id")],
+    indices = [
+        Index("profile_id"),
+        Index(value = ["profile_id", "content_type", "last_watched_at"]),
+    ],
 )
 data class ContentUserStateEntity(
     @ColumnInfo(name = "profile_id") val profileId: Long,
@@ -227,6 +231,10 @@ data class ContentUserStateEntity(
     @ColumnInfo(name = "provider_content_id") val providerContentId: Long,
     @ColumnInfo(name = "is_favorite") val isFavorite: Boolean,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "position_ms") val positionMs: Long = 0L,
+    @ColumnInfo(name = "duration_ms") val durationMs: Long? = null,
+    @ColumnInfo(name = "last_watched_at") val lastWatchedAt: Long? = null,
+    @ColumnInfo(name = "is_completed") val isCompleted: Boolean = false,
 )
 
 data class XtreamCategoryItem(
@@ -248,6 +256,9 @@ data class MovieListItem(
     @ColumnInfo(name = "stream_icon") val imageUrl: String?,
     val rating: Double?,
     @ColumnInfo(name = "is_favorite") val isFavorite: Boolean,
+    @ColumnInfo(name = "watch_position_ms") val watchPositionMs: Long = 0L,
+    @ColumnInfo(name = "watch_duration_ms") val watchDurationMs: Long? = null,
+    @ColumnInfo(name = "watch_completed") val watchCompleted: Boolean = false,
 )
 
 data class SeriesListItem(
@@ -256,4 +267,24 @@ data class SeriesListItem(
     @ColumnInfo(name = "cover") val imageUrl: String?,
     val rating: Double?,
     @ColumnInfo(name = "is_favorite") val isFavorite: Boolean,
+)
+
+data class EpisodeListItem(
+    @Embedded val episode: EpisodeEntity,
+    @ColumnInfo(name = "watch_position_ms") val watchPositionMs: Long = 0L,
+    @ColumnInfo(name = "watch_duration_ms") val watchDurationMs: Long? = null,
+    @ColumnInfo(name = "watch_completed") val watchCompleted: Boolean = false,
+)
+
+data class ContinueWatchingItem(
+    @ColumnInfo(name = "content_type") val contentType: String,
+    @ColumnInfo(name = "content_id") val contentId: Long,
+    val title: String,
+    @ColumnInfo(name = "secondary_title") val secondaryTitle: String?,
+    @ColumnInfo(name = "image_url") val imageUrl: String?,
+    @ColumnInfo(name = "season_number") val seasonNumber: Int?,
+    @ColumnInfo(name = "episode_number") val episodeNumber: Int?,
+    @ColumnInfo(name = "position_ms") val positionMs: Long,
+    @ColumnInfo(name = "duration_ms") val durationMs: Long?,
+    @ColumnInfo(name = "last_watched_at") val lastWatchedAt: Long,
 )

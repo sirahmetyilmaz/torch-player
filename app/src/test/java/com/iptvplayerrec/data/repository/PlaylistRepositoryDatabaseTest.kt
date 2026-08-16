@@ -8,6 +8,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.iptvplayerrec.data.local.ChannelListItem
 import com.iptvplayerrec.data.local.IptvDatabase
 import com.iptvplayerrec.data.m3u.ContentType
+import com.iptvplayerrec.playback.LiveBrowseContext
+import com.iptvplayerrec.playback.LiveChannelDirection
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -108,6 +110,90 @@ class PlaylistRepositoryDatabaseTest {
         val page = result as PagingSource.LoadResult.Page<Int, ChannelListItem>
         assertEquals(listOf("Haber Kanalı"), page.data.map { it.name })
         assertTrue(page.data.single().isFavorite)
+    }
+
+    @Test
+    fun `M3U paging search uses Turkish canonical names`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                #EXTM3U
+                #EXTINF:-1 group-title="Spor",Şampiyon
+                http://stream.example/live/10.ts
+                """.trimIndent(),
+            ),
+        )
+        val profileId = repository.addSource("Arama", server.url("/search.m3u").toString())
+        repository.refresh(profileId)
+
+        val result = database.iptvDao().pagingChannels(
+            profileId = profileId,
+            contentType = ContentType.LIVE.name,
+            category = null,
+            searchLike = "%sampiyon%",
+            favoriteOnly = false,
+        ).load(PagingSource.LoadParams.Refresh(key = null, loadSize = 20, placeholdersEnabled = false))
+
+        val page = result as PagingSource.LoadResult.Page<Int, ChannelListItem>
+        assertEquals(listOf("Şampiyon"), page.data.map { it.name })
+    }
+
+    @Test
+    fun `M3U adjacent live lookup respects category favorites and profile boundaries`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                #EXTM3U
+                #EXTINF:-1 group-title="Spor",Alfa
+                http://stream.example/live/1.ts
+                #EXTINF:-1 group-title="Spor",Beta
+                http://stream.example/live/2.ts
+                #EXTINF:-1 group-title="Spor",Gama
+                http://stream.example/live/3.ts
+                #EXTINF:-1 group-title="Haber",Zeta
+                http://stream.example/live/4.ts
+                """.trimIndent(),
+            ),
+        )
+        val profileId = repository.addSource("Komşular", server.url("/adjacent.m3u").toString())
+        repository.refresh(profileId)
+        val channels = database.iptvDao().getChannels(profileId).associateBy { it.name }
+        val beta = requireNotNull(channels["Beta"])
+
+        assertEquals(
+            "Alfa",
+            repository.adjacentLiveChannel(
+                beta.id,
+                LiveBrowseContext(categoryKey = "Spor"),
+                LiveChannelDirection.PREVIOUS,
+            )?.name,
+        )
+        assertEquals(
+            "Gama",
+            repository.adjacentLiveChannel(
+                beta.id,
+                LiveBrowseContext(categoryKey = "Spor"),
+                LiveChannelDirection.NEXT,
+            )?.name,
+        )
+        repository.setFavorite(profileId, beta.providerKey, true)
+        repository.setFavorite(profileId, requireNotNull(channels["Gama"]).providerKey, true)
+        assertEquals(
+            "Gama",
+            repository.adjacentLiveChannel(
+                beta.id,
+                LiveBrowseContext(favorites = true),
+                LiveChannelDirection.NEXT,
+            )?.name,
+        )
+        assertEquals(
+            null,
+            repository.adjacentLiveChannel(
+                999_999L,
+                LiveBrowseContext(),
+                LiveChannelDirection.NEXT,
+            ),
+        )
     }
 
     @Test

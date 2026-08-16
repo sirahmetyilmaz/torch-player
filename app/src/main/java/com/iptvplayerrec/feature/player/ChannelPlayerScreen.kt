@@ -1,25 +1,73 @@
 package com.iptvplayerrec.feature.player
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.media.AudioManager
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.Audiotrack
+import androidx.compose.material.icons.outlined.Brightness6
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Forward10
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Replay10
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,55 +75,131 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.ui.PlayerView
+import androidx.media3.common.util.UnstableApi
 import com.iptvplayerrec.R
+import com.iptvplayerrec.playback.GestureDirection
 import com.iptvplayerrec.playback.PlaybackErrorType
+import com.iptvplayerrec.playback.PlaybackMediaInfo
+import com.iptvplayerrec.playback.PlaybackRecoveryUiState
 import com.iptvplayerrec.playback.PlaybackStatus
+import com.iptvplayerrec.playback.PlayerContentType
+import com.iptvplayerrec.playback.PlayerMenuPage
+import com.iptvplayerrec.playback.PlayerOrientationTarget
+import com.iptvplayerrec.playback.PlayerResizeMode
+import com.iptvplayerrec.playback.PlayerTrackOption
+import com.iptvplayerrec.playback.PlayerTrackType
+import com.iptvplayerrec.playback.SupportedPlaybackSpeeds
+import com.iptvplayerrec.playback.backDestination
+import com.iptvplayerrec.playback.clampSeekPosition
+import com.iptvplayerrec.playback.capabilities
+import com.iptvplayerrec.playback.formatMediaTime
+import com.iptvplayerrec.playback.resolveGestureDirection
+import com.iptvplayerrec.playback.nextOrientationTarget
+import com.iptvplayerrec.playback.toMedia3ResizeMode
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
+import coil3.compose.AsyncImage
 
+@OptIn(ExperimentalMaterial3Api::class)
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 @Composable
 fun ChannelPlayerScreen(
     viewModel: PlayerScreenViewModel,
     isFullscreen: Boolean,
     onBack: () -> Unit,
     onFullscreenChange: (Boolean) -> Unit,
+    supportsPictureInPicture: Boolean,
+    isInPictureInPicture: Boolean,
+    onEnterPictureInPicture: () -> Unit,
+    onPreviousEpisode: ((Long) -> Unit)? = null,
+    onNextEpisode: ((Long) -> Unit)? = null,
 ) {
     val title by viewModel.title.collectAsStateWithLifecycle()
+    val contentType by viewModel.contentType.collectAsStateWithLifecycle()
+    val previousEpisodeId by viewModel.previousEpisodeId.collectAsStateWithLifecycle()
+    val nextEpisodeId by viewModel.nextEpisodeId.collectAsStateWithLifecycle()
+    val recoveryState by viewModel.recoveryState.collectAsStateWithLifecycle()
+    val channelChange by viewModel.channelChange.collectAsStateWithLifecycle()
+    val resumePrompt by viewModel.resumePrompt.collectAsStateWithLifecycle()
     val snapshot by viewModel.controller.snapshot.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val latestFullscreen by rememberUpdatedState(isFullscreen)
-    var controlsVisible by rememberSaveable { androidx.compose.runtime.mutableStateOf(true) }
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val originalWindowBrightness = remember(activity) { activity?.window?.attributes?.screenBrightness }
+    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val latestPictureInPicture by rememberUpdatedState(isInPictureInPicture)
+    val capabilities = contentType.capabilities()
+    val isVod = capabilities.showsVodControls
+    val canSeek = isVod && snapshot.isSeekable && snapshot.durationMs != null
+    val isRecovering = recoveryState is PlaybackRecoveryUiState.Reconnecting
+
+    var controlsVisible by rememberSaveable { mutableStateOf(true) }
+    var controlsLocked by rememberSaveable { mutableStateOf(false) }
     var autoHideToken by rememberSaveable { mutableIntStateOf(0) }
+    var activeSheet by remember { mutableStateOf<PlayerMenuPage?>(null) }
+    var selectedResizeMode by rememberSaveable { mutableStateOf(PlayerResizeMode.FIT) }
+    var scrubPositionMs by remember { mutableStateOf<Long?>(null) }
+    var gestureFeedback by remember { mutableStateOf<GestureFeedback?>(null) }
+    var feedbackToken by remember { mutableIntStateOf(0) }
+    var temporarySpeedActive by remember { mutableStateOf(false) }
+    var playerSize by remember { mutableStateOf(IntSize.Zero) }
 
     fun showControls() {
-        controlsVisible = true
+        if (!controlsLocked) controlsVisible = true
         autoHideToken++
     }
 
+    fun showFeedback(feedback: GestureFeedback) {
+        gestureFeedback = feedback
+        feedbackToken++
+    }
+
     fun handleBack() {
-        if (isFullscreen) onFullscreenChange(false) else onBack()
+        viewModel.onPlayerLeaving()
+        onBack()
     }
 
     BackHandler(onBack = ::handleBack)
 
-    LaunchedEffect(controlsVisible, autoHideToken) {
-        if (controlsVisible) {
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            viewModel.controller.updatePosition()
+            delay(POSITION_UPDATE_MS)
+        }
+    }
+
+    LaunchedEffect(controlsVisible, autoHideToken, activeSheet, scrubPositionMs, controlsLocked, snapshot.status) {
+        val keepVisible = activeSheet != null || scrubPositionMs != null || controlsLocked ||
+            snapshot.status in setOf(PlaybackStatus.PAUSED, PlaybackStatus.ENDED, PlaybackStatus.FAILED)
+        if (controlsVisible && !keepVisible) {
             delay(CONTROL_AUTO_HIDE_MS)
             controlsVisible = false
         }
@@ -87,165 +211,1039 @@ fun ChannelPlayerScreen(
         }
     }
 
+    LaunchedEffect(isInPictureInPicture) {
+        viewModel.onPictureInPictureChanged(isInPictureInPicture)
+    }
+
+    LaunchedEffect(feedbackToken) {
+        if (feedbackToken > 0) {
+            delay(GESTURE_FEEDBACK_MS)
+            gestureFeedback = null
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) viewModel.onAppBackgrounded()
+            if (event == Lifecycle.Event.ON_STOP && !latestPictureInPicture) viewModel.onAppBackgrounded()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            if (latestFullscreen) onFullscreenChange(false)
+            viewModel.controller.endTemporaryPlaybackSpeed()
+            originalWindowBrightness?.let { activity?.setRawWindowBrightness(it) }
         }
     }
 
     Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .pointerInput(Unit) {
-                detectTapGestures {
-                    if (controlsVisible) controlsVisible = false else showControls()
-                }
-            },
+        Modifier.fillMaxSize().background(Color.Black).onSizeChanged { playerSize = it },
     ) {
         AndroidView(
-            factory = { context ->
-                PlayerView(context).apply {
+            factory = { viewContext ->
+                PlayerView(viewContext).apply {
                     player = viewModel.controller.player
                     useController = false
-                    contentDescription = context.getString(R.string.player_surface_description)
+                    resizeMode = selectedResizeMode.toMedia3ResizeMode()
+                    contentDescription = viewContext.getString(R.string.player_surface_description)
                 }
             },
-            update = { it.player = viewModel.controller.player },
+            update = {
+                it.player = viewModel.controller.player
+                it.resizeMode = selectedResizeMode.toMedia3ResizeMode()
+            },
             modifier = Modifier.fillMaxSize(),
         )
-        if (title == null || snapshot.status == PlaybackStatus.BUFFERING) {
-            CircularProgressIndicator(Modifier.align(Alignment.Center))
+
+        if (!isInPictureInPicture && !controlsLocked && activeSheet == null) {
+            PlayerGestureLayer(
+                modifier = Modifier.fillMaxSize().windowInsetsPadding(
+                    WindowInsets.systemGestures.only(
+                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                    ),
+                ),
+                isVod = isVod,
+                canSeek = canSeek,
+                holdToSpeedEnabled = isVod && canSeek && snapshot.isPlaying &&
+                    snapshot.status == PlaybackStatus.PLAYING && activeSheet == null,
+                playerSize = playerSize,
+                currentPositionMs = snapshot.positionMs,
+                durationMs = snapshot.durationMs,
+                audioManager = audioManager,
+                activity = activity,
+                onToggleControls = {
+                    if (controlsVisible) controlsVisible = false else showControls()
+                },
+                onSeek = {
+                    viewModel.onUserSeek()
+                    viewModel.controller.seekTo(it)
+                },
+                onPreviewSeek = { scrubPositionMs = it },
+                onSeekFinished = {
+                    scrubPositionMs = null
+                    showControls()
+                },
+                onFeedback = ::showFeedback,
+                onTemporarySpeedStart = {
+                    viewModel.controller.beginTemporaryPlaybackSpeed(TEMPORARY_PLAYBACK_SPEED).also {
+                        temporarySpeedActive = it
+                    }
+                },
+                onTemporarySpeedEnd = {
+                    viewModel.controller.endTemporaryPlaybackSpeed()
+                    temporarySpeedActive = false
+                },
+            )
         }
-        AnimatedVisibility(
-            visible = controlsVisible,
-            modifier = Modifier.align(Alignment.TopCenter),
+
+        if (
+            snapshot.status == PlaybackStatus.BUFFERING && snapshot.error == null &&
+            !isRecovering && channelChange == null
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.62f))
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
-                    )
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            CircularProgressIndicator(
+                modifier = Modifier.align(Alignment.Center).size(42.dp),
+                color = Color.White,
+            )
+        }
+
+        if (!isInPictureInPicture && controlsLocked) {
+            Surface(
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(12.dp),
+                shape = MaterialTheme.shapes.medium,
+                color = Color.Black.copy(alpha = 0.7f),
             ) {
-                PlayerTopControls(
-                        channelName = title.orEmpty(),
+                IconButton(onClick = {
+                    controlsLocked = false
+                    showControls()
+                }) {
+                    Icon(Icons.Outlined.LockOpen, stringResource(R.string.unlock_controls), tint = Color.White)
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = controlsVisible && !controlsLocked && !isInPictureInPicture,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f))) {
+                PlayerTopBar(
+                    title = title.orEmpty(),
+                    contentType = contentType,
                     isFullscreen = isFullscreen,
-                    onBack = {
-                        showControls()
-                        handleBack()
-                    },
+                    supportsPictureInPicture = supportsPictureInPicture,
+                    onBack = ::handleBack,
+                    onPictureInPicture = onEnterPictureInPicture,
                     onFullscreen = {
                         showControls()
-                        onFullscreenChange(!isFullscreen)
+                        onFullscreenChange(
+                            nextOrientationTarget(isFullscreen) == PlayerOrientationTarget.LANDSCAPE,
+                        )
                     },
+                    onMore = {
+                        activeSheet = PlayerMenuPage.MAIN
+                        showControls()
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+
+                PlayerCenterControls(
+                    isVod = isVod,
+                    isPlaying = snapshot.isPlaying,
+                    canSeek = canSeek,
+                    onReplay = {
+                        viewModel.onUserSeek()
+                        viewModel.controller.seekBy(-SEEK_INCREMENT_MS)
+                        showFeedback(GestureFeedback.Seek(-SEEK_INCREMENT_MS))
+                        showControls()
+                    },
+                    onPlayPause = {
+                        viewModel.controller.togglePlayPause()
+                        showControls()
+                    },
+                    onForward = {
+                        viewModel.onUserSeek()
+                        viewModel.controller.seekBy(SEEK_INCREMENT_MS)
+                        showFeedback(GestureFeedback.Seek(SEEK_INCREMENT_MS))
+                        showControls()
+                    },
+                    modifier = Modifier.align(Alignment.Center),
+                )
+
+                PlayerBottomControls(
+                    contentType = contentType,
+                    positionMs = scrubPositionMs ?: snapshot.positionMs,
+                    durationMs = snapshot.durationMs,
+                    canSeek = canSeek,
+                    previousEpisodeId = previousEpisodeId,
+                    nextEpisodeId = nextEpisodeId,
+                    showLiveBadge = snapshot.status in setOf(
+                        PlaybackStatus.PLAYING,
+                        PlaybackStatus.READY,
+                        PlaybackStatus.PAUSED,
+                    ) && !isRecovering,
+                    onScrub = {
+                        scrubPositionMs = it
+                        showControls()
+                    },
+                    onScrubFinished = {
+                        viewModel.onUserSeek()
+                        scrubPositionMs?.let(viewModel.controller::seekTo)
+                        scrubPositionMs = null
+                        showControls()
+                    },
+                    onPreviousEpisode = {
+                        previousEpisodeId?.let {
+                            viewModel.onPlayerLeaving()
+                            onPreviousEpisode?.invoke(it)
+                        }
+                    },
+                    onNextEpisode = {
+                        nextEpisodeId?.let {
+                            viewModel.onPlayerLeaving()
+                            onNextEpisode?.invoke(it)
+                        }
+                    },
+                    onPreviousLive = viewModel::previousLiveChannel,
+                    onNextLive = viewModel::nextLiveChannel,
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
         }
-        AnimatedVisibility(
-            visible = controlsVisible,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.62f))
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
-                    )
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Button(onClick = {
-                    viewModel.controller.togglePlayPause()
-                    showControls()
-                }) {
-                    Text(stringResource(if (snapshot.isPlaying) R.string.pause else R.string.play))
-                }
-            }
-        }
-        snapshot.error?.let { error ->
-            Column(
-                modifier = Modifier.align(Alignment.Center).padding(24.dp)
-                    .background(MaterialTheme.colorScheme.errorContainer).padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(playbackErrorText(error.type), color = MaterialTheme.colorScheme.onErrorContainer)
-                error.httpResponseCode?.let {
-                    Text(stringResource(R.string.technical_http_response_code, it))
-                }
-            }
-        }
-    }
-}
 
-@Composable
-private fun PlayerTopControls(
-    channelName: String,
-    isFullscreen: Boolean,
-    onBack: () -> Unit,
-    onFullscreen: () -> Unit,
-) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth < COMPACT_PLAYER_WIDTH) {
-            Column(Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PlayerBackButton(onBack)
-                    PlayerFullscreenButton(isFullscreen, onFullscreen)
-                }
-                PlayerChannelTitle(channelName, Modifier.fillMaxWidth().padding(horizontal = 8.dp))
-            }
+        if (temporarySpeedActive) {
+            TemporarySpeedOverlay(
+                Modifier.align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                    .padding(top = 6.dp),
+            )
         } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PlayerBackButton(onBack)
-                PlayerChannelTitle(channelName, Modifier.weight(1f).padding(horizontal = 8.dp))
-                PlayerFullscreenButton(isFullscreen, onFullscreen)
+            gestureFeedback?.let {
+                GestureFeedbackOverlay(it, Modifier.align(Alignment.Center))
             }
         }
-    }
-}
 
-@Composable
-private fun PlayerBackButton(onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
-        Text(stringResource(R.string.back), maxLines = 1, softWrap = false)
-    }
-}
+        channelChange?.let {
+            ChannelChangeOverlay(it, Modifier.align(Alignment.Center))
+        }
 
-@Composable
-private fun PlayerFullscreenButton(isFullscreen: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
-        Text(
-            stringResource(if (isFullscreen) R.string.exit_fullscreen else R.string.enter_fullscreen),
-            maxLines = 1,
-            softWrap = false,
+        (recoveryState as? PlaybackRecoveryUiState.Reconnecting)?.let {
+            RecoveryOverlay(it, Modifier.align(Alignment.Center))
+        }
+
+        snapshot.error?.takeIf { recoveryState is PlaybackRecoveryUiState.Idle }?.let { error ->
+            PlayerErrorOverlay(
+                message = playbackErrorText(error.type),
+                httpResponseCode = error.httpResponseCode,
+                onRetry = viewModel::retryManually,
+                onBack = ::handleBack,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+    }
+
+    activeSheet?.let { sheet ->
+        PlayerOptionsSheet(
+            sheet = sheet,
+            isVod = isVod,
+            speed = snapshot.playbackSpeed,
+            resizeMode = selectedResizeMode,
+            audioTracks = snapshot.audioTracks,
+            textTracks = snapshot.textTracks,
+            audioOverrideActive = snapshot.audioOverrideActive,
+            textOverrideActive = snapshot.textOverrideActive,
+            textTracksEnabled = snapshot.textTracksEnabled,
+            mediaInfo = snapshot.mediaInfo,
+            onDismiss = {
+                activeSheet = null
+                showControls()
+            },
+            onOpenSheet = { activeSheet = it },
+            onLock = {
+                activeSheet = null
+                controlsLocked = true
+                controlsVisible = false
+            },
+            onSpeed = {
+                viewModel.controller.setPlaybackSpeed(it)
+                activeSheet = null
+                showControls()
+            },
+            onResizeMode = {
+                selectedResizeMode = it
+                activeSheet = null
+                showControls()
+            },
+            onSelectTrack = { type, option ->
+                viewModel.controller.selectTrack(type, option.groupIndex, option.trackIndex)
+                activeSheet = null
+                showControls()
+            },
+            onDefaultTrack = {
+                viewModel.controller.clearTrackOverride(it)
+                activeSheet = null
+                showControls()
+            },
+            onSubtitlesOff = {
+                viewModel.controller.disableTextTracks()
+                activeSheet = null
+                showControls()
+            },
+        )
+    }
+    BackHandler(enabled = activeSheet != null) {
+        activeSheet = activeSheet?.backDestination()
+        showControls()
+    }
+
+    resumePrompt?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = ::handleBack,
+            title = { Text(stringResource(R.string.resume_playback_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.resume_playback_message,
+                        formatMediaTime(prompt.positionMs),
+                    ),
+                )
+            },
+            confirmButton = {
+                Button(onClick = viewModel::resumePlayback) {
+                    Text(stringResource(R.string.continue_playback))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::restartPlayback) {
+                    Text(stringResource(R.string.restart_playback))
+                }
+            },
         )
     }
 }
 
 @Composable
-private fun PlayerChannelTitle(channelName: String, modifier: Modifier) {
-    Text(
-        text = channelName,
-        color = Color.White,
-        style = MaterialTheme.typography.titleMedium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier,
+private fun PlayerGestureLayer(
+    modifier: Modifier,
+    isVod: Boolean,
+    canSeek: Boolean,
+    holdToSpeedEnabled: Boolean,
+    playerSize: IntSize,
+    currentPositionMs: Long,
+    durationMs: Long?,
+    audioManager: AudioManager,
+    activity: Activity?,
+    onToggleControls: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onPreviewSeek: (Long) -> Unit,
+    onSeekFinished: () -> Unit,
+    onFeedback: (GestureFeedback) -> Unit,
+    onTemporarySpeedStart: () -> Boolean,
+    onTemporarySpeedEnd: () -> Unit,
+) {
+    val latestPositionMs by rememberUpdatedState(currentPositionMs)
+    val latestDurationMs by rememberUpdatedState(durationMs)
+    Box(
+        modifier
+            .pointerInput(isVod, canSeek, holdToSpeedEnabled) {
+                detectTapGestures(
+                    onPress = {
+                        if (!holdToSpeedEnabled) return@detectTapGestures
+                        var speedStarted = false
+                        try {
+                            val releasedBeforeLongPress = withTimeoutOrNull(
+                                viewConfiguration.longPressTimeoutMillis,
+                            ) {
+                                tryAwaitRelease()
+                            }
+                            if (releasedBeforeLongPress == null) {
+                                speedStarted = onTemporarySpeedStart()
+                                if (speedStarted) tryAwaitRelease()
+                            }
+                        } finally {
+                            if (speedStarted) onTemporarySpeedEnd()
+                        }
+                    },
+                    onLongPress = { },
+                    onTap = { onToggleControls() },
+                    onDoubleTap = { offset ->
+                        if (!isVod || !canSeek) return@detectTapGestures
+                        val delta = if (offset.x < size.width / 2f) -SEEK_INCREMENT_MS else SEEK_INCREMENT_MS
+                        onSeek(clampSeekPosition(latestPositionMs + delta, latestDurationMs))
+                        onFeedback(GestureFeedback.Seek(delta))
+                    },
+                )
+            }
+            .pointerInput(isVod, canSeek, playerSize) {
+                var startOffset = Offset.Zero
+                var totalDrag = Offset.Zero
+                var direction: GestureDirection? = null
+                var startPosition = 0L
+                var targetPosition: Long? = null
+                var startVolume = 0
+                var startBrightness = 0.5f
+                val threshold = GESTURE_THRESHOLD_DP.dp.toPx()
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        startOffset = offset
+                        totalDrag = Offset.Zero
+                        direction = null
+                        startPosition = latestPositionMs
+                        targetPosition = null
+                        startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        startBrightness = activity?.currentWindowBrightness() ?: 0.5f
+                    },
+                    onDrag = { change, amount ->
+                        totalDrag += amount
+                        if (direction == null) {
+                            direction = resolveGestureDirection(totalDrag.x, totalDrag.y, threshold)
+                        }
+                        when (direction) {
+                            GestureDirection.HORIZONTAL -> if (isVod && canSeek && latestDurationMs != null) {
+                                change.consume()
+                                val duration = requireNotNull(latestDurationMs)
+                                val delta = (totalDrag.x / playerSize.width.coerceAtLeast(1) * duration * 0.65f).toLong()
+                                targetPosition = clampSeekPosition(startPosition + delta, duration)
+                                onPreviewSeek(requireNotNull(targetPosition))
+                                onFeedback(GestureFeedback.HorizontalSeek(targetPosition!! - startPosition))
+                            }
+                            GestureDirection.VERTICAL -> {
+                                change.consume()
+                                val fraction = -totalDrag.y / playerSize.height.coerceAtLeast(1)
+                                if (startOffset.x < playerSize.width / 2f) {
+                                    val brightness = (startBrightness + fraction).coerceIn(0.05f, 1f)
+                                    activity?.setWindowBrightness(brightness)
+                                    onFeedback(GestureFeedback.Brightness((brightness * 100).roundToInt()))
+                                } else {
+                                    val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                    val volume = (startVolume + fraction * max).roundToInt().coerceIn(0, max)
+                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0)
+                                    onFeedback(GestureFeedback.Volume((volume * 100f / max).roundToInt()))
+                                }
+                            }
+                            null -> Unit
+                        }
+                    },
+                    onDragEnd = {
+                        targetPosition?.let(onSeek)
+                        onSeekFinished()
+                    },
+                    onDragCancel = onSeekFinished,
+                )
+            },
     )
+}
+
+@Composable
+private fun PlayerTopBar(
+    title: String,
+    contentType: PlayerContentType,
+    isFullscreen: Boolean,
+    supportsPictureInPicture: Boolean,
+    onBack: () -> Unit,
+    onPictureInPicture: () -> Unit,
+    onFullscreen: () -> Unit,
+    onMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier.fillMaxWidth()
+            .background(Color.Black.copy(alpha = 0.62f))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back), tint = Color.White)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+            Text(
+                title,
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                stringResource(contentType.labelResource()),
+                color = Color.White.copy(alpha = 0.72f),
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        if (supportsPictureInPicture) {
+            IconButton(onClick = onPictureInPicture) {
+                Icon(
+                    Icons.Outlined.PictureInPictureAlt,
+                    stringResource(R.string.enter_picture_in_picture),
+                    tint = Color.White,
+                )
+            }
+        }
+        IconButton(onClick = onFullscreen) {
+            Icon(
+                Icons.Outlined.ScreenRotation,
+                stringResource(
+                    if (isFullscreen) R.string.return_to_portrait else R.string.switch_to_landscape,
+                ),
+                tint = Color.White,
+            )
+        }
+        IconButton(onClick = onMore) {
+            Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options), tint = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun PlayerCenterControls(
+    isVod: Boolean,
+    isPlaying: Boolean,
+    canSeek: Boolean,
+    onReplay: () -> Unit,
+    onPlayPause: () -> Unit,
+    onForward: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (isVod && canSeek) {
+            IconButton(onClick = onReplay, modifier = Modifier.size(56.dp)) {
+                Icon(Icons.Outlined.Replay10, stringResource(R.string.seek_back_10), tint = Color.White)
+            }
+        }
+        Surface(shape = MaterialTheme.shapes.medium, color = Color.White.copy(alpha = 0.18f)) {
+            IconButton(onClick = onPlayPause, modifier = Modifier.size(68.dp)) {
+                Icon(
+                    if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                    stringResource(if (isPlaying) R.string.pause else R.string.play),
+                    tint = Color.White,
+                    modifier = Modifier.size(38.dp),
+                )
+            }
+        }
+        if (isVod && canSeek) {
+            IconButton(onClick = onForward, modifier = Modifier.size(56.dp)) {
+                Icon(Icons.Outlined.Forward10, stringResource(R.string.seek_forward_10), tint = Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerBottomControls(
+    contentType: PlayerContentType,
+    positionMs: Long,
+    durationMs: Long?,
+    canSeek: Boolean,
+    previousEpisodeId: Long?,
+    nextEpisodeId: Long?,
+    showLiveBadge: Boolean,
+    onScrub: (Long) -> Unit,
+    onScrubFinished: () -> Unit,
+    onPreviousEpisode: () -> Unit,
+    onNextEpisode: () -> Unit,
+    onPreviousLive: () -> Unit,
+    onNextLive: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier.fillMaxWidth()
+            .background(Color.Black.copy(alpha = 0.66f))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        if (contentType == PlayerContentType.LIVE) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                IconButton(onClick = onPreviousLive) {
+                    Icon(
+                        Icons.Outlined.SkipPrevious,
+                        stringResource(R.string.previous_channel),
+                        tint = Color.White,
+                    )
+                }
+                if (showLiveBadge) {
+                    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.error) {
+                        Text(
+                            stringResource(R.string.live_badge),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            color = MaterialTheme.colorScheme.onError,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.size(1.dp))
+                }
+                IconButton(onClick = onNextLive) {
+                    Icon(
+                        Icons.Outlined.SkipNext,
+                        stringResource(R.string.next_channel),
+                        tint = Color.White,
+                    )
+                }
+            }
+            return@Column
+        }
+        if (canSeek && durationMs != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(formatMediaTime(positionMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                Slider(
+                    value = positionMs.coerceIn(0L, durationMs).toFloat(),
+                    onValueChange = { onScrub(it.toLong()) },
+                    onValueChangeFinished = onScrubFinished,
+                    valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                )
+                Text(formatMediaTime(durationMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        if (contentType == PlayerContentType.EPISODE && (previousEpisodeId != null || nextEpisodeId != null)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = onPreviousEpisode, enabled = previousEpisodeId != null) {
+                    Icon(Icons.Outlined.SkipPrevious, stringResource(R.string.previous_episode))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.previous_episode))
+                }
+                TextButton(onClick = onNextEpisode, enabled = nextEpisodeId != null) {
+                    Text(stringResource(R.string.next_episode))
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Outlined.SkipNext, stringResource(R.string.next_episode))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerOptionsSheet(
+    sheet: PlayerMenuPage,
+    isVod: Boolean,
+    speed: Float,
+    resizeMode: PlayerResizeMode,
+    audioTracks: List<PlayerTrackOption>,
+    textTracks: List<PlayerTrackOption>,
+    audioOverrideActive: Boolean,
+    textOverrideActive: Boolean,
+    textTracksEnabled: Boolean,
+    mediaInfo: PlaybackMediaInfo,
+    onDismiss: () -> Unit,
+    onOpenSheet: (PlayerMenuPage) -> Unit,
+    onLock: () -> Unit,
+    onSpeed: (Float) -> Unit,
+    onResizeMode: (PlayerResizeMode) -> Unit,
+    onSelectTrack: (PlayerTrackType, PlayerTrackOption) -> Unit,
+    onDefaultTrack: (PlayerTrackType) -> Unit,
+    onSubtitlesOff: () -> Unit,
+) {
+    val maxContentHeight = (LocalConfiguration.current.screenHeightDp * 0.65f).dp
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        when (sheet) {
+            PlayerMenuPage.MAIN -> {
+                SheetTitle(stringResource(R.string.player_settings), false, {}, onDismiss)
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = maxContentHeight),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                ) {
+                    if (audioTracks.isNotEmpty()) {
+                        item {
+                            SheetAction(Icons.Outlined.Audiotrack, stringResource(R.string.audio_options)) {
+                                onOpenSheet(PlayerMenuPage.AUDIO)
+                            }
+                        }
+                    }
+                    if (textTracks.isNotEmpty()) {
+                        item {
+                            SheetAction(Icons.Outlined.Subtitles, stringResource(R.string.subtitle_options)) {
+                                onOpenSheet(PlayerMenuPage.SUBTITLES)
+                            }
+                        }
+                    }
+                    if (isVod) {
+                        item {
+                            SheetAction(Icons.Outlined.Speed, stringResource(R.string.playback_speed)) {
+                                onOpenSheet(PlayerMenuPage.SPEED)
+                            }
+                        }
+                    }
+                    item {
+                        SheetAction(Icons.Outlined.AspectRatio, stringResource(R.string.aspect_ratio)) {
+                            onOpenSheet(PlayerMenuPage.RESIZE)
+                        }
+                    }
+                    item {
+                        SheetAction(Icons.Outlined.Info, stringResource(R.string.stream_information)) {
+                            onOpenSheet(PlayerMenuPage.INFO)
+                        }
+                    }
+                    item { SheetAction(Icons.Outlined.Lock, stringResource(R.string.lock_controls), onLock) }
+                }
+            }
+            PlayerMenuPage.AUDIO -> TrackSheet(
+                title = stringResource(R.string.audio_options),
+                tracks = audioTracks,
+                defaultLabel = stringResource(R.string.default_track),
+                defaultSelected = !audioOverrideActive,
+                onDefault = { onDefaultTrack(PlayerTrackType.AUDIO) },
+                onSelect = { onSelectTrack(PlayerTrackType.AUDIO, it) },
+                onBack = { onOpenSheet(PlayerMenuPage.MAIN) },
+                onClose = onDismiss,
+                maxHeight = maxContentHeight,
+            )
+            PlayerMenuPage.SUBTITLES -> SubtitleSheet(
+                tracks = textTracks,
+                defaultSelected = textTracksEnabled && !textOverrideActive,
+                subtitlesEnabled = textTracksEnabled,
+                onOff = onSubtitlesOff,
+                onDefault = { onDefaultTrack(PlayerTrackType.TEXT) },
+                onSelect = { onSelectTrack(PlayerTrackType.TEXT, it) },
+                onBack = { onOpenSheet(PlayerMenuPage.MAIN) },
+                onClose = onDismiss,
+                maxHeight = maxContentHeight,
+            )
+            PlayerMenuPage.SPEED -> ChoiceSheet(
+                title = stringResource(R.string.playback_speed),
+                entries = SupportedPlaybackSpeeds,
+                selected = speed,
+                label = { "${it}x" },
+                onSelect = onSpeed,
+                onBack = { onOpenSheet(PlayerMenuPage.MAIN) },
+                onClose = onDismiss,
+                maxHeight = maxContentHeight,
+            )
+            PlayerMenuPage.RESIZE -> ChoiceSheet(
+                title = stringResource(R.string.aspect_ratio),
+                entries = PlayerResizeMode.entries,
+                selected = resizeMode,
+                label = { stringResource(it.labelResource()) },
+                onSelect = onResizeMode,
+                onBack = { onOpenSheet(PlayerMenuPage.MAIN) },
+                onClose = onDismiss,
+                maxHeight = maxContentHeight,
+            )
+            PlayerMenuPage.INFO -> MediaInfoSheet(
+                mediaInfo = mediaInfo,
+                onBack = { onOpenSheet(PlayerMenuPage.MAIN) },
+                onClose = onDismiss,
+                maxHeight = maxContentHeight,
+            )
+        }
+        Spacer(
+            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .size(12.dp),
+        )
+    }
+}
+
+@Composable
+private fun SheetTitle(
+    title: String,
+    canNavigateBack: Boolean,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (canNavigateBack) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back))
+            }
+        }
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, stringResource(R.string.close)) }
+    }
+    HorizontalDivider()
+}
+
+@Composable
+private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(label) },
+        leadingContent = { Icon(icon, contentDescription = null) },
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}
+
+@Composable
+private fun TrackSheet(
+    title: String,
+    tracks: List<PlayerTrackOption>,
+    defaultLabel: String,
+    defaultSelected: Boolean,
+    onDefault: () -> Unit,
+    onSelect: (PlayerTrackOption) -> Unit,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+    maxHeight: androidx.compose.ui.unit.Dp,
+) {
+    SheetTitle(title, true, onBack, onClose)
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight),
+        contentPadding = PaddingValues(bottom = 12.dp),
+    ) {
+        item { RadioRow(defaultLabel, selected = defaultSelected, onClick = onDefault) }
+        items(tracks, key = { "${it.groupIndex}-${it.trackIndex}" }) { track ->
+            RadioRow(track.label, track.selected) { onSelect(track) }
+        }
+    }
+}
+
+@Composable
+private fun SubtitleSheet(
+    tracks: List<PlayerTrackOption>,
+    defaultSelected: Boolean,
+    subtitlesEnabled: Boolean,
+    onOff: () -> Unit,
+    onDefault: () -> Unit,
+    onSelect: (PlayerTrackOption) -> Unit,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+    maxHeight: androidx.compose.ui.unit.Dp,
+) {
+    SheetTitle(stringResource(R.string.subtitle_options), true, onBack, onClose)
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight),
+        contentPadding = PaddingValues(bottom = 12.dp),
+    ) {
+        item { RadioRow(stringResource(R.string.subtitles_off), selected = !subtitlesEnabled, onClick = onOff) }
+        item { RadioRow(stringResource(R.string.default_track), selected = defaultSelected, onClick = onDefault) }
+        items(tracks, key = { "${it.groupIndex}-${it.trackIndex}" }) { track ->
+            RadioRow(track.label, track.selected) { onSelect(track) }
+        }
+    }
+}
+
+@Composable
+private fun <T> ChoiceSheet(
+    title: String,
+    entries: List<T>,
+    selected: T,
+    label: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+    maxHeight: androidx.compose.ui.unit.Dp,
+) {
+    SheetTitle(title, true, onBack, onClose)
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight),
+        contentPadding = PaddingValues(bottom = 12.dp),
+    ) {
+        items(entries) { entry ->
+            RadioRow(label(entry), entry == selected) { onSelect(entry) }
+        }
+    }
+}
+
+@Composable
+private fun MediaInfoSheet(
+    mediaInfo: PlaybackMediaInfo,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+    maxHeight: androidx.compose.ui.unit.Dp,
+) {
+    val entries = listOfNotNull(
+        mediaInfo.resolution?.let { stringResource(R.string.media_resolution) to it },
+        mediaInfo.videoCodec?.let { stringResource(R.string.media_video_codec) to it },
+        mediaInfo.audioCodec?.let { stringResource(R.string.media_audio_codec) to it },
+        mediaInfo.frameRate?.let { stringResource(R.string.media_frame_rate) to it },
+        mediaInfo.bitrate?.let { stringResource(R.string.media_bitrate) to it },
+        mediaInfo.mimeType?.let { stringResource(R.string.media_type) to it },
+    )
+    SheetTitle(stringResource(R.string.stream_information), true, onBack, onClose)
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight),
+        contentPadding = PaddingValues(bottom = 12.dp),
+    ) {
+        if (entries.isEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.media_information_unavailable),
+                    modifier = Modifier.padding(20.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            items(entries) { (label, value) ->
+                ListItem(
+                    headlineContent = { Text(label) },
+                    supportingContent = { Text(value) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(label) },
+        trailingContent = { RadioButton(selected = selected, onClick = null) },
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}
+
+@Composable
+private fun GestureFeedbackOverlay(feedback: GestureFeedback, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = MaterialTheme.shapes.medium, color = Color.Black.copy(alpha = 0.78f)) {
+        Column(Modifier.padding(horizontal = 22.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                when (feedback) {
+                    is GestureFeedback.Brightness -> Icons.Outlined.Brightness6
+                    is GestureFeedback.Volume -> Icons.AutoMirrored.Outlined.VolumeUp
+                    is GestureFeedback.Seek -> if (feedback.deltaMs < 0) Icons.Outlined.Replay10 else Icons.Outlined.Forward10
+                    is GestureFeedback.HorizontalSeek -> Icons.Outlined.Replay
+                },
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(32.dp),
+            )
+            Text(feedback.label(), color = Color.White, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@Composable
+private fun TemporarySpeedOverlay(modifier: Modifier = Modifier) {
+    Surface(modifier, shape = MaterialTheme.shapes.extraLarge, color = Color.Black.copy(alpha = 0.68f)) {
+        Text(
+            stringResource(R.string.temporary_2x_badge),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            color = Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun ChannelChangeOverlay(state: ChannelChangeUiState, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = MaterialTheme.shapes.medium, color = Color.Black.copy(alpha = 0.78f)) {
+        Row(
+            Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            state.imageUrl?.takeIf(String::isNotBlank)?.let {
+                AsyncImage(
+                    model = it,
+                    contentDescription = null,
+                    modifier = Modifier.size(36.dp),
+                    contentScale = ContentScale.Fit,
+                )
+            }
+            Column {
+                Text(
+                    stringResource(R.string.changing_channel),
+                    color = Color.White.copy(alpha = 0.75f),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Text(
+                    state.title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecoveryOverlay(state: PlaybackRecoveryUiState.Reconnecting, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = MaterialTheme.shapes.medium, color = Color.Black.copy(alpha = 0.78f)) {
+        Row(
+            Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
+            Text(
+                stringResource(R.string.reconnecting_attempt, state.attempt, state.maxAttempts),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerErrorOverlay(
+    message: String,
+    httpResponseCode: Int?,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier.padding(24.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer,
+    ) {
+        Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.playback_failed), style = MaterialTheme.typography.titleLarge)
+            Text(message, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            httpResponseCode?.let {
+                Text(stringResource(R.string.technical_http_response_code, it), style = MaterialTheme.typography.bodySmall)
+            }
+            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(onClick = onBack) { Text(stringResource(R.string.return_back)) }
+                Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GestureFeedback.label(): String = when (this) {
+    is GestureFeedback.Brightness -> stringResource(R.string.brightness_percent, percent)
+    is GestureFeedback.Volume -> stringResource(R.string.volume_percent, percent)
+    is GestureFeedback.Seek -> stringResource(R.string.seek_seconds, kotlin.math.abs(deltaMs / 1000L))
+    is GestureFeedback.HorizontalSeek -> {
+        val prefix = if (deltaMs >= 0L) "+" else "-"
+        "$prefix${formatMediaTime(kotlin.math.abs(deltaMs))}"
+    }
+}
+
+private fun PlayerContentType.labelResource(): Int = when (this) {
+    PlayerContentType.LIVE -> R.string.live_tv
+    PlayerContentType.MOVIE -> R.string.movie_content
+    PlayerContentType.EPISODE -> R.string.episode_content
+}
+
+private fun PlayerResizeMode.labelResource(): Int = when (this) {
+    PlayerResizeMode.FIT -> R.string.resize_fit
+    PlayerResizeMode.FILL -> R.string.resize_fill
+    PlayerResizeMode.ZOOM -> R.string.resize_zoom
+}
+
+private fun Activity.currentWindowBrightness(): Float {
+    val windowValue = window.attributes.screenBrightness
+    if (windowValue >= 0f) return windowValue.coerceIn(0.05f, 1f)
+    val systemValue = runCatching {
+        Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+    }.getOrDefault(128)
+    return (systemValue / 255f).coerceIn(0.05f, 1f)
+}
+
+private fun Activity.setWindowBrightness(value: Float) {
+    window.attributes = window.attributes.apply { screenBrightness = value.coerceIn(0.05f, 1f) }
+}
+
+private fun Activity.setRawWindowBrightness(value: Float) {
+    window.attributes = window.attributes.apply { screenBrightness = value }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Composable
@@ -265,5 +1263,16 @@ private fun playbackErrorText(type: PlaybackErrorType): String = when (type) {
     PlaybackErrorType.UNKNOWN -> stringResource(R.string.error_playback_generic)
 }
 
+private sealed interface GestureFeedback {
+    data class Seek(val deltaMs: Long) : GestureFeedback
+    data class HorizontalSeek(val deltaMs: Long) : GestureFeedback
+    data class Volume(val percent: Int) : GestureFeedback
+    data class Brightness(val percent: Int) : GestureFeedback
+}
+
 private const val CONTROL_AUTO_HIDE_MS = 3_000L
-private val COMPACT_PLAYER_WIDTH = 360.dp
+private const val POSITION_UPDATE_MS = 350L
+private const val GESTURE_FEEDBACK_MS = 850L
+private const val SEEK_INCREMENT_MS = 10_000L
+private const val GESTURE_THRESHOLD_DP = 20
+private const val TEMPORARY_PLAYBACK_SPEED = 2f

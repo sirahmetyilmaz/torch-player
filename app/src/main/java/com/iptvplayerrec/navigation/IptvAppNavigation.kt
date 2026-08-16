@@ -1,5 +1,6 @@
 package com.iptvplayerrec.navigation
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,12 +35,18 @@ import com.iptvplayerrec.feature.source.SourceEditorScreen
 import com.iptvplayerrec.feature.source.SourceEditorViewModel
 import com.iptvplayerrec.feature.source.SourceManagementScreen
 import com.iptvplayerrec.feature.source.SourceManagementViewModel
+import com.iptvplayerrec.playback.LiveBrowseContext
+import com.iptvplayerrec.playback.WatchProgressContentType
 
 @Composable
 fun IptvAppNavigation(
     container: AppContainer,
     isFullscreen: Boolean,
     onFullscreenChange: (Boolean) -> Unit,
+    supportsPictureInPicture: Boolean,
+    isInPictureInPicture: Boolean,
+    onEnterPictureInPicture: () -> Unit,
+    onPlayerExited: () -> Unit,
 ) {
     val navController = rememberNavController()
     NavHost(navController = navController, startDestination = Routes.STARTUP) {
@@ -132,10 +139,21 @@ fun IptvAppNavigation(
                     }
                 },
                 onManageSources = { navController.navigate(Routes.SOURCES) },
-                onM3uSelected = { navController.navigate(Routes.player(it)) },
-                onXtreamLiveSelected = { navController.navigate(Routes.xtreamLivePlayer(profileId, it)) },
+                onM3uSelected = { id, context -> navController.navigate(Routes.player(id, context)) },
+                onXtreamLiveSelected = { id, context ->
+                    navController.navigate(Routes.xtreamLivePlayer(profileId, id, context))
+                },
                 onMovieSelected = { navController.navigate(Routes.movieDetail(profileId, it)) },
                 onSeriesSelected = { navController.navigate(Routes.seriesDetail(profileId, it)) },
+                onContinueWatchingSelected = { item ->
+                    when (runCatching { WatchProgressContentType.valueOf(item.contentType) }.getOrNull()) {
+                        WatchProgressContentType.MOVIE ->
+                            navController.navigate(Routes.xtreamMoviePlayer(profileId, item.contentId))
+                        WatchProgressContentType.EPISODE ->
+                            navController.navigate(Routes.xtreamEpisodePlayer(profileId, item.contentId))
+                        null -> Unit
+                    }
+                },
             )
         }
 
@@ -191,25 +209,30 @@ fun IptvAppNavigation(
 
         composable(
             route = Routes.PLAYER,
-            arguments = listOf(navArgument("channelId") { type = NavType.LongType }),
+            arguments = listOf(navArgument("channelId") { type = NavType.LongType }) + liveContextArguments(),
         ) { entry ->
             val channelId = requireNotNull(entry.arguments).getLong("channelId")
+            val liveContext = entry.liveBrowseContext()
             val player: ChannelPlayerViewModel = viewModel(
                 key = "player-$channelId",
                 factory = ChannelPlayerViewModel.Factory(
                     container::createPlayerController,
                     container.playlistRepository,
                     channelId,
+                    liveContext,
                 ),
             )
             ChannelPlayerScreen(
                 viewModel = player,
                 isFullscreen = isFullscreen,
                 onBack = {
-                    if (isFullscreen) onFullscreenChange(false)
+                    onPlayerExited()
                     navController.popBackStack()
                 },
                 onFullscreenChange = onFullscreenChange,
+                supportsPictureInPicture = supportsPictureInPicture,
+                isInPictureInPicture = isInPictureInPicture,
+                onEnterPictureInPicture = onEnterPictureInPicture,
             )
         }
 
@@ -255,21 +278,32 @@ fun IptvAppNavigation(
 
         composable(
             route = Routes.XTREAM_LIVE_PLAYER,
-            arguments = xtreamPlayerArguments("streamId"),
+            arguments = xtreamPlayerArguments("streamId") + liveContextArguments(),
         ) { entry ->
             val profileId = requireNotNull(entry.arguments).getLong("profileId")
             val streamId = requireNotNull(entry.arguments).getLong("streamId")
+            val liveContext = entry.liveBrowseContext()
             val player: XtreamPlayerViewModel = viewModel(
                 key = "xtream-live-$profileId-$streamId",
                 factory = XtreamPlayerViewModel.Factory(
                     container::createPlayerController,
                     container.xtreamRepository,
                     XtreamPlaybackTarget.Live(profileId, streamId),
+                    liveContext,
                 ),
             )
-            ChannelPlayerScreen(player, isFullscreen, {
-                if (isFullscreen) onFullscreenChange(false) else navController.popBackStack()
-            }, onFullscreenChange)
+            ChannelPlayerScreen(
+                viewModel = player,
+                isFullscreen = isFullscreen,
+                onBack = {
+                    onPlayerExited()
+                    navController.popBackStack()
+                },
+                onFullscreenChange = onFullscreenChange,
+                supportsPictureInPicture = supportsPictureInPicture,
+                isInPictureInPicture = isInPictureInPicture,
+                onEnterPictureInPicture = onEnterPictureInPicture,
+            )
         }
 
         composable(
@@ -286,9 +320,18 @@ fun IptvAppNavigation(
                     XtreamPlaybackTarget.Movie(profileId, streamId),
                 ),
             )
-            ChannelPlayerScreen(player, isFullscreen, {
-                if (isFullscreen) onFullscreenChange(false) else navController.popBackStack()
-            }, onFullscreenChange)
+            ChannelPlayerScreen(
+                viewModel = player,
+                isFullscreen = isFullscreen,
+                onBack = {
+                    onPlayerExited()
+                    navController.popBackStack()
+                },
+                onFullscreenChange = onFullscreenChange,
+                supportsPictureInPicture = supportsPictureInPicture,
+                isInPictureInPicture = isInPictureInPicture,
+                onEnterPictureInPicture = onEnterPictureInPicture,
+            )
         }
 
         composable(
@@ -305,9 +348,25 @@ fun IptvAppNavigation(
                     XtreamPlaybackTarget.Episode(profileId, episodeId),
                 ),
             )
-            ChannelPlayerScreen(player, isFullscreen, {
-                if (isFullscreen) onFullscreenChange(false) else navController.popBackStack()
-            }, onFullscreenChange)
+            fun openEpisode(targetEpisodeId: Long) {
+                navController.navigate(Routes.xtreamEpisodePlayer(profileId, targetEpisodeId)) {
+                    popUpTo(entry.destination.id) { inclusive = true }
+                }
+            }
+            ChannelPlayerScreen(
+                viewModel = player,
+                isFullscreen = isFullscreen,
+                onBack = {
+                    onPlayerExited()
+                    navController.popBackStack()
+                },
+                onFullscreenChange = onFullscreenChange,
+                supportsPictureInPicture = supportsPictureInPicture,
+                isInPictureInPicture = isInPictureInPicture,
+                onEnterPictureInPicture = onEnterPictureInPicture,
+                onPreviousEpisode = ::openEpisode,
+                onNextEpisode = ::openEpisode,
+            )
         }
     }
 }
@@ -317,25 +376,57 @@ private fun xtreamPlayerArguments(contentIdName: String) = listOf(
     navArgument(contentIdName) { type = NavType.LongType },
 )
 
+private fun liveContextArguments() = listOf(
+    navArgument("category") {
+        type = NavType.StringType
+        nullable = true
+        defaultValue = null
+    },
+    navArgument("favorites") {
+        type = NavType.BoolType
+        defaultValue = false
+    },
+)
+
+private fun androidx.navigation.NavBackStackEntry.liveBrowseContext() = LiveBrowseContext(
+    categoryKey = arguments?.getString("category"),
+    favorites = arguments?.getBoolean("favorites") ?: false,
+)
+
 private object Routes {
     const val STARTUP = "startup"
     const val SOURCE_ADD = "source/add"
     const val SOURCES = "sources"
     const val LIBRARY = "library/{profileId}"
     const val SOURCE_EDIT = "source/edit/{profileId}"
-    const val PLAYER = "player/{channelId}"
+    const val PLAYER = "player/{channelId}?category={category}&favorites={favorites}"
     const val MOVIE_DETAIL = "movie/{profileId}/{streamId}"
     const val SERIES_DETAIL = "series/{profileId}/{seriesId}"
-    const val XTREAM_LIVE_PLAYER = "player/xtream/live/{profileId}/{streamId}"
+    const val XTREAM_LIVE_PLAYER =
+        "player/xtream/live/{profileId}/{streamId}?category={category}&favorites={favorites}"
     const val XTREAM_MOVIE_PLAYER = "player/xtream/movie/{profileId}/{streamId}"
     const val XTREAM_EPISODE_PLAYER = "player/xtream/episode/{profileId}/{episodeId}"
 
     fun library(profileId: Long) = "library/$profileId"
     fun sourceEdit(profileId: Long) = "source/edit/$profileId"
-    fun player(channelId: Long) = "player/$channelId"
+    fun player(channelId: Long, context: LiveBrowseContext = LiveBrowseContext()) =
+        "player/$channelId" + context.query()
     fun movieDetail(profileId: Long, streamId: Long) = "movie/$profileId/$streamId"
     fun seriesDetail(profileId: Long, seriesId: Long) = "series/$profileId/$seriesId"
-    fun xtreamLivePlayer(profileId: Long, streamId: Long) = "player/xtream/live/$profileId/$streamId"
+    fun xtreamLivePlayer(
+        profileId: Long,
+        streamId: Long,
+        context: LiveBrowseContext = LiveBrowseContext(),
+    ) = "player/xtream/live/$profileId/$streamId" + context.query()
     fun xtreamMoviePlayer(profileId: Long, streamId: Long) = "player/xtream/movie/$profileId/$streamId"
     fun xtreamEpisodePlayer(profileId: Long, episodeId: Long) = "player/xtream/episode/$profileId/$episodeId"
+}
+
+private fun LiveBrowseContext.query(): String = buildString {
+    append("?favorites=")
+    append(favorites)
+    categoryKey?.takeIf(String::isNotBlank)?.let {
+        append("&category=")
+        append(Uri.encode(it))
+    }
 }

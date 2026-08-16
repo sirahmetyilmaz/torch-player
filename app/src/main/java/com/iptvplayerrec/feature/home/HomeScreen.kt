@@ -22,11 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,17 +48,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.iptvplayerrec.R
 import com.iptvplayerrec.data.local.SourceType
+import com.iptvplayerrec.data.local.ContinueWatchingItem
 import com.iptvplayerrec.feature.library.CatalogEntryContext
 import com.iptvplayerrec.feature.library.HomeCatalogTarget
 import com.iptvplayerrec.feature.library.homeCatalogContext
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
+import com.iptvplayerrec.playback.LiveBrowseContext
+import com.iptvplayerrec.playback.WatchProgressPolicy
 
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel,
     sourceType: SourceType,
-    onOpenItem: (HomePreviewItem) -> Unit,
+    onOpenItem: (HomePreviewItem, LiveBrowseContext?) -> Unit,
+    onOpenContinueWatching: (ContinueWatchingItem) -> Unit,
     onShowAll: (CatalogEntryContext) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -63,6 +70,7 @@ fun HomeScreen(
     val favorites by viewModel.favoriteLiveItems.collectAsStateWithLifecycle()
     val movies by viewModel.movieItems.collectAsStateWithLifecycle()
     val series by viewModel.seriesItems.collectAsStateWithLifecycle()
+    val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -79,6 +87,15 @@ fun HomeScreen(
                 )
             }
         }
+        if (continueWatching.isNotEmpty()) {
+            item {
+                ContinueWatchingSection(
+                    items = continueWatching,
+                    onOpen = onOpenContinueWatching,
+                    onRemove = viewModel::resetProgress,
+                )
+            }
+        }
         if (live.isNotEmpty()) {
             item {
                 LiveSection(
@@ -87,7 +104,7 @@ fun HomeScreen(
                     onShowAll = {
                         onShowAll(homeCatalogContext(viewModel.profileId, sourceType, HomeCatalogTarget.LIVE))
                     },
-                    onOpen = onOpenItem,
+                    onOpen = { onOpenItem(it, LiveBrowseContext()) },
                     onFavorite = viewModel::toggleFavorite,
                 )
             }
@@ -100,7 +117,7 @@ fun HomeScreen(
                     onShowAll = {
                         onShowAll(homeCatalogContext(viewModel.profileId, sourceType, HomeCatalogTarget.FAVORITE_LIVE))
                     },
-                    onOpen = onOpenItem,
+                    onOpen = { onOpenItem(it, LiveBrowseContext(favorites = true)) },
                     onFavorite = viewModel::toggleFavorite,
                 )
             }
@@ -116,7 +133,7 @@ fun HomeScreen(
                     onShowAll = {
                         onShowAll(homeCatalogContext(viewModel.profileId, sourceType, HomeCatalogTarget.MOVIES))
                     },
-                    onOpen = onOpenItem,
+                    onOpen = { onOpenItem(it, null) },
                     onFavorite = viewModel::toggleFavorite,
                 )
             }
@@ -132,14 +149,92 @@ fun HomeScreen(
                     onShowAll = {
                         onShowAll(homeCatalogContext(viewModel.profileId, sourceType, HomeCatalogTarget.SERIES))
                     },
-                    onOpen = onOpenItem,
+                    onOpen = { onOpenItem(it, null) },
                     onFavorite = viewModel::toggleFavorite,
                 )
             }
         }
-        if (live.isEmpty() && movies.isEmpty() && series.isEmpty()) {
+        if (continueWatching.isEmpty() && live.isEmpty() && movies.isEmpty() && series.isEmpty()) {
             item {
                 HomeEmptyState(Modifier.fillParentMaxHeight(0.7f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueWatchingSection(
+    items: List<ContinueWatchingItem>,
+    onOpen: (ContinueWatchingItem) -> Unit,
+    onRemove: (ContinueWatchingItem) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            stringResource(R.string.continue_watching),
+            style = MaterialTheme.typography.titleLarge,
+        )
+    }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = AppSpacing.screen),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.card),
+    ) {
+        items(items, key = { "continue-${it.contentType}-${it.contentId}" }) { item ->
+            Column(Modifier.width(AppDimensions.posterWidth).clickable { onOpen(item) }) {
+                Box {
+                    MediaImage(
+                        item.imageUrl,
+                        item.title,
+                        Modifier.fillMaxWidth().aspectRatio(0.68f),
+                        ContentScale.Crop,
+                    )
+                    IconButton(
+                        onClick = { onRemove(item) },
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    ) {
+                        Surface(
+                            shape = MaterialTheme.shapes.extraLarge,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = stringResource(R.string.reset_watch_progress),
+                                modifier = Modifier.padding(7.dp).size(18.dp),
+                            )
+                        }
+                    }
+                }
+                WatchProgressPolicy.progressFraction(item.positionMs, item.durationMs)?.let { progress ->
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().padding(top = 5.dp).height(3.dp),
+                    )
+                }
+                Text(
+                    item.title,
+                    modifier = Modifier.padding(top = 7.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                item.secondaryTitle?.let { secondary ->
+                    val episodeLabel = if (item.seasonNumber != null && item.episodeNumber != null) {
+                        stringResource(R.string.season_episode_short, item.seasonNumber, item.episodeNumber)
+                    } else {
+                        null
+                    }
+                    Text(
+                        listOfNotNull(episodeLabel, secondary).joinToString(" · "),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

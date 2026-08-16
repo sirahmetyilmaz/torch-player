@@ -18,6 +18,8 @@ import com.iptvplayerrec.data.m3u.ContentType
 import com.iptvplayerrec.data.m3u.ContentTypeClassifier
 import com.iptvplayerrec.data.m3u.M3uChannelDraft
 import com.iptvplayerrec.data.m3u.M3uStreamParser
+import com.iptvplayerrec.playback.LiveBrowseContext
+import com.iptvplayerrec.playback.LiveChannelDirection
 import java.io.IOException
 import java.net.URI
 import java.util.UUID
@@ -66,14 +68,45 @@ class PlaylistRepository(
 
     fun observeChannel(channelId: Long): Flow<ChannelEntity?> = dao.observeChannel(channelId)
 
+    suspend fun adjacentLiveChannel(
+        channelId: Long,
+        context: LiveBrowseContext,
+        direction: LiveChannelDirection,
+    ): ChannelEntity? {
+        val current = dao.getChannel(channelId) ?: return null
+        return when (direction) {
+            LiveChannelDirection.PREVIOUS -> dao.previousLiveChannel(
+                current.profileId,
+                current.id,
+                current.normalizedName,
+                context.categoryKey,
+                context.favorites,
+            )
+            LiveChannelDirection.NEXT -> dao.nextLiveChannel(
+                current.profileId,
+                current.id,
+                current.normalizedName,
+                context.categoryKey,
+                context.favorites,
+            )
+        }
+    }
+
     fun observeChannelPreview(
         profileId: Long,
         contentType: ContentType,
         favoriteOnly: Boolean = false,
+        excludedGroups: List<String> = emptyList(),
         limit: Int = HOME_PREVIEW_LIMIT,
     ): Flow<List<ChannelListItem>> {
         require(limit in 1..50)
-        return dao.observeChannelPreview(profileId, contentType.name, favoriteOnly, limit)
+        return dao.observeChannelPreview(
+            profileId,
+            contentType.name,
+            favoriteOnly,
+            excludedGroups.ifEmpty { listOf(HOME_FILTER_SENTINEL) },
+            limit,
+        )
     }
 
     suspend fun getProfile(profileId: Long): PlaylistProfileEntity? = dao.getProfile(profileId)
@@ -321,6 +354,7 @@ class PlaylistRepository(
     companion object {
         const val DEFAULT_BATCH_SIZE = 2_000
         const val HOME_PREVIEW_LIMIT = 14
+        private const val HOME_FILTER_SENTINEL = "__home_filter_none__"
         private const val PLAYLIST_USER_AGENT = "IPTVPlayerRec/0.1"
         private const val LOG_TAG = "PlaylistRefresh"
 

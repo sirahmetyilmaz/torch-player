@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class IptvDatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val databaseName = "migration-2-3.db"
+    private val databaseName = "migration-2-5.db"
 
     @After
     fun tearDown() {
@@ -26,16 +26,20 @@ class IptvDatabaseMigrationTest {
     }
 
     @Test
-    fun `version 2 migrates to 3 without losing M3U library or favorites`() = runBlocking {
+    fun `version 2 migrates to 5 without losing M3U library or favorites`() = runBlocking {
         createVersion2Database()
 
         val database = Room.databaseBuilder(context, IptvDatabase::class.java, databaseName)
-            .addMigrations(IptvDatabase.MIGRATION_2_3)
+            .addMigrations(
+                IptvDatabase.MIGRATION_2_3,
+                IptvDatabase.MIGRATION_3_4,
+                IptvDatabase.MIGRATION_4_5,
+            )
             .allowMainThreadQueries()
             .build()
 
         val sqlite = database.openHelper.writableDatabase
-        assertEquals(3, sqlite.version)
+        assertEquals(5, sqlite.version)
         sqlite.query("SELECT profile_id FROM xtream_accounts LIMIT 1").close()
 
         val profile = requireNotNull(database.iptvDao().getProfile(1))
@@ -50,7 +54,120 @@ class IptvDatabaseMigrationTest {
             cursor.moveToFirst()
             assertEquals(1, cursor.getInt(0))
         }
+        sqlite.query("SELECT normalized_name FROM channels WHERE id = 1").use { cursor ->
+            cursor.moveToFirst()
+            assertEquals("sampiyon", cursor.getString(0))
+        }
         database.close()
+    }
+
+    @Test
+    fun `version 3 backfills M3U and Xtream search names without losing favorites`() = runBlocking {
+        createVersion3Database()
+
+        val database = Room.databaseBuilder(context, IptvDatabase::class.java, databaseName)
+            .addMigrations(IptvDatabase.MIGRATION_3_4, IptvDatabase.MIGRATION_4_5)
+            .allowMainThreadQueries()
+            .build()
+        val sqlite = database.openHelper.writableDatabase
+
+        assertEquals(5, sqlite.version)
+        listOf(
+            "channels" to "sampiyon",
+            "channel_staging" to "istanbul",
+            "xtream_live" to "gonul",
+            "movies" to "cukur",
+            "series" to "uc kiz kardes",
+        ).forEach { (table, expected) ->
+            sqlite.query("SELECT normalized_name FROM $table LIMIT 1").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(expected, cursor.getString(0))
+            }
+        }
+        sqlite.query("SELECT is_favorite FROM content_user_states WHERE profile_id = 2").use { cursor ->
+            cursor.moveToFirst()
+            assertEquals(1, cursor.getInt(0))
+        }
+        database.close()
+    }
+
+    @Test
+    fun `version 4 adds watch progress without losing favorite state`() = runBlocking {
+        createVersion4Database()
+
+        val database = Room.databaseBuilder(context, IptvDatabase::class.java, databaseName)
+            .addMigrations(IptvDatabase.MIGRATION_4_5)
+            .allowMainThreadQueries()
+            .build()
+        val sqlite = database.openHelper.writableDatabase
+
+        assertEquals(5, sqlite.version)
+        sqlite.query(
+            """SELECT is_favorite, position_ms, duration_ms, last_watched_at, is_completed
+                FROM content_user_states WHERE profile_id = 2 AND content_type = 'MOVIE'""",
+        ).use { cursor ->
+            cursor.moveToFirst()
+            assertEquals(1, cursor.getInt(0))
+            assertEquals(0L, cursor.getLong(1))
+            assertEquals(true, cursor.isNull(2))
+            assertEquals(true, cursor.isNull(3))
+            assertEquals(0, cursor.getInt(4))
+        }
+        database.close()
+    }
+
+    private fun createVersion4Database() {
+        createVersion3Database()
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(databaseName)
+            .callback(
+                object : SupportSQLiteOpenHelper.Callback(4) {
+                    override fun onConfigure(db: SupportSQLiteDatabase) {
+                        db.setForeignKeyConstraintsEnabled(true)
+                    }
+
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        IptvDatabase.MIGRATION_3_4.migrate(db)
+                    }
+                },
+            )
+            .build()
+
+        FrameworkSQLiteOpenHelperFactory().create(configuration).use { helper ->
+            helper.writableDatabase
+        }
+    }
+
+    private fun createVersion3Database() {
+        createVersion2Database()
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(databaseName)
+            .callback(
+                object : SupportSQLiteOpenHelper.Callback(3) {
+                    override fun onConfigure(db: SupportSQLiteDatabase) {
+                        db.setForeignKeyConstraintsEnabled(true)
+                    }
+
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        IptvDatabase.MIGRATION_2_3.migrate(db)
+                    }
+                },
+            )
+            .build()
+
+        FrameworkSQLiteOpenHelperFactory().create(configuration).use { helper ->
+            val db = helper.writableDatabase
+            db.execSQL("""INSERT INTO channel_staging (profile_id, sync_generation, provider_key, name, normalized_name, stream_url, group_order, content_type) VALUES (1, 'next', 'staged', 'İstanbul', 'istanbul', 'https://example.test/staged.ts', 0, 'LIVE')""")
+            db.execSQL("""INSERT INTO playlist_profiles (id, name, source_url, enabled, created_at, channel_count, source_type, server_url, username_secret, password_secret) VALUES (2, 'Xtream', '', 1, 1, 3, 'XTREAM', 'https://example.test', 'user', 'pass')""")
+            db.execSQL("""INSERT INTO xtream_live (profile_id, provider_stream_id, name, normalized_name, tv_archive, sync_generation) VALUES (2, 10, 'Gönül', 'gönül', 0, 'g')""")
+            db.execSQL("""INSERT INTO movies (profile_id, provider_stream_id, name, normalized_name, sync_generation) VALUES (2, 20, 'Çukur', 'çukur', 'g')""")
+            db.execSQL("""INSERT INTO series (profile_id, provider_series_id, name, normalized_name, sync_generation) VALUES (2, 30, 'Üç Kız Kardeş', 'üç kız kardeş', 'g')""")
+            db.execSQL("""INSERT INTO content_user_states (profile_id, content_type, provider_content_id, is_favorite, updated_at) VALUES (2, 'MOVIE', 20, 1, 3)""")
+        }
     }
 
     private fun createVersion2Database() {
@@ -73,7 +190,7 @@ class IptvDatabaseMigrationTest {
                         db.execSQL("CREATE INDEX IF NOT EXISTS index_channel_user_states_profile_id ON channel_user_states(profile_id)")
 
                         db.execSQL("""INSERT INTO playlist_profiles (id, name, source_url, enabled, created_at, last_updated_at, channel_count, active_generation) VALUES (1, 'M3U Kaynağı', 'https://example.test/list.m3u', 1, 1, 2, 1, 'generation-1')""")
-                        db.execSQL("""INSERT INTO channels (id, profile_id, provider_key, name, normalized_name, stream_url, group_name, group_order, content_type, sync_generation) VALUES (1, 1, 'provider-key', 'Kanal', 'kanal', 'https://example.test/live.ts', 'Ulusal', 0, 'LIVE', 'generation-1')""")
+                        db.execSQL("""INSERT INTO channels (id, profile_id, provider_key, name, normalized_name, stream_url, group_name, group_order, content_type, sync_generation) VALUES (1, 1, 'provider-key', 'Şampiyon', 'şampiyon', 'https://example.test/live.ts', 'Ulusal', 0, 'LIVE', 'generation-1')""")
                         db.execSQL("""INSERT INTO channel_user_states (profile_id, provider_key, is_favorite, updated_at) VALUES (1, 'provider-key', 1, 3)""")
                     }
 

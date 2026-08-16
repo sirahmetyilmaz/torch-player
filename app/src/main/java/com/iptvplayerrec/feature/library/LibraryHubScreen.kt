@@ -51,10 +51,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.iptvplayerrec.R
 import com.iptvplayerrec.data.local.PlaylistProfileEntity
+import com.iptvplayerrec.data.local.ContinueWatchingItem
 import com.iptvplayerrec.data.local.SourceType
 import com.iptvplayerrec.feature.home.HomePreviewItem
 import com.iptvplayerrec.feature.home.HomeScreen
 import com.iptvplayerrec.feature.home.HomeViewModel
+import com.iptvplayerrec.playback.LiveBrowseContext
 
 enum class MainDestination {
     HOME,
@@ -73,10 +75,11 @@ fun LibraryHubScreen(
     xtreamViewModel: XtreamLibraryViewModel?,
     onProfileSelected: (Long) -> Unit,
     onManageSources: () -> Unit,
-    onM3uSelected: (Long) -> Unit,
-    onXtreamLiveSelected: (Long) -> Unit,
+    onM3uSelected: (Long, LiveBrowseContext) -> Unit,
+    onXtreamLiveSelected: (Long, LiveBrowseContext) -> Unit,
     onMovieSelected: (Long) -> Unit,
     onSeriesSelected: (Long) -> Unit,
+    onContinueWatchingSelected: (ContinueWatchingItem) -> Unit,
 ) {
     var destination by rememberSaveable(profile.id) { mutableStateOf(MainDestination.HOME) }
     var entryContext by rememberSaveable(profile.id, stateSaver = CatalogEntryContextSaver) {
@@ -275,14 +278,16 @@ fun LibraryHubScreen(
                 MainDestination.HOME -> HomeScreen(
                     viewModel = homeViewModel,
                     sourceType = sourceType,
-                    onOpenItem = { item ->
+                    onOpenItem = { item, liveContext ->
                         when (item) {
-                            is HomePreviewItem.M3u -> onM3uSelected(item.id)
-                            is HomePreviewItem.Live -> onXtreamLiveSelected(item.id)
+                            is HomePreviewItem.M3u -> onM3uSelected(item.id, liveContext ?: LiveBrowseContext())
+                            is HomePreviewItem.Live ->
+                                onXtreamLiveSelected(item.id, liveContext ?: LiveBrowseContext())
                             is HomePreviewItem.Movie -> onMovieSelected(item.id)
                             is HomePreviewItem.Series -> onSeriesSelected(item.id)
                         }
                     },
+                    onOpenContinueWatching = onContinueWatchingSelected,
                     onShowAll = ::openCatalog,
                     modifier = Modifier.padding(padding),
                 )

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.iptvplayerrec.data.local.ChannelListItem
+import com.iptvplayerrec.data.local.ContinueWatchingItem
 import com.iptvplayerrec.data.local.MovieListItem
 import com.iptvplayerrec.data.local.PlaylistProfileEntity
 import com.iptvplayerrec.data.local.SeriesListItem
@@ -13,6 +14,9 @@ import com.iptvplayerrec.data.m3u.ContentType
 import com.iptvplayerrec.data.repository.PlaylistRepository
 import com.iptvplayerrec.data.repository.XtreamRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -57,6 +61,7 @@ sealed interface HomePreviewItem {
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
     private val playlistRepository: PlaylistRepository,
     private val xtreamRepository: XtreamRepository,
@@ -75,6 +80,11 @@ class HomeViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val seriesItems = previewFlow(ContentType.SERIES, favorites = false)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val continueWatching = if (sourceType == SourceType.XTREAM) {
+        xtreamRepository.observeContinueWatching(profileId)
+    } else {
+        emptyFlow()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun toggleFavorite(item: HomePreviewItem) {
         viewModelScope.launch {
@@ -106,23 +116,51 @@ class HomeViewModel(
         }
     }
 
+    fun resetProgress(item: ContinueWatchingItem) {
+        val type = runCatching {
+            com.iptvplayerrec.playback.WatchProgressContentType.valueOf(item.contentType)
+        }.getOrNull() ?: return
+        viewModelScope.launch {
+            xtreamRepository.resetWatchProgress(profileId, type, item.contentId)
+        }
+    }
+
     private fun previewFlow(type: ContentType, favorites: Boolean): Flow<List<HomePreviewItem>> =
         if (sourceType == SourceType.M3U) {
-            playlistRepository.observeChannelPreview(profileId, type, favorites).map { items ->
+            playlistRepository.observeCategories(profileId, type).flatMapLatest { categories ->
+                val excludedGroups = if (favorites) emptyList() else categories
+                    .filter { HomeLanguagePolicy.isGermanCategory(it.name) }
+                    .map { it.name }
+                playlistRepository.observeChannelPreview(
+                    profileId,
+                    type,
+                    favorites,
+                    excludedGroups = excludedGroups,
+                )
+            }.map { items ->
                 items.map { HomePreviewItem.M3u(it, type) }
             }
         } else {
-            when (type) {
-                ContentType.LIVE -> xtreamRepository.observeLivePreview(profileId, favorites).map { items ->
-                    items.map(HomePreviewItem::Live)
+            xtreamRepository.categories(profileId, type).flatMapLatest { categories ->
+                val excludedIds = if (favorites) emptyList() else categories
+                    .filter { HomeLanguagePolicy.isGermanCategory(it.name) }
+                    .map { it.providerCategoryId }
+                when (type) {
+                    ContentType.LIVE -> xtreamRepository.observeLivePreview(
+                        profileId,
+                        favorites,
+                        excludedCategoryIds = excludedIds,
+                    ).map { items -> items.map(HomePreviewItem::Live) }
+                    ContentType.MOVIE -> xtreamRepository.observeMoviePreview(
+                        profileId,
+                        excludedCategoryIds = excludedIds,
+                    ).map { items -> items.map(HomePreviewItem::Movie) }
+                    ContentType.SERIES -> xtreamRepository.observeSeriesPreview(
+                        profileId,
+                        excludedCategoryIds = excludedIds,
+                    ).map { items -> items.map(HomePreviewItem::Series) }
+                    ContentType.UNKNOWN -> error("UNKNOWN home preview is not supported")
                 }
-                ContentType.MOVIE -> xtreamRepository.observeMoviePreview(profileId).map { items ->
-                    items.map(HomePreviewItem::Movie)
-                }
-                ContentType.SERIES -> xtreamRepository.observeSeriesPreview(profileId).map { items ->
-                    items.map(HomePreviewItem::Series)
-                }
-                ContentType.UNKNOWN -> error("UNKNOWN home preview is not supported")
             }
         }
 

@@ -104,6 +104,7 @@ interface IptvDao {
         WHERE c.profile_id = :profileId
           AND ((:contentType = 'LIVE' AND c.content_type IN ('LIVE', 'UNKNOWN')) OR c.content_type = :contentType)
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
+          AND (c.group_name IS NULL OR c.group_name NOT IN (:excludedGroups))
         ORDER BY CASE WHEN COALESCE(u.is_favorite, 0) = 1 THEN 0 ELSE 1 END,
                  c.group_order, c.normalized_name, c.id
         LIMIT :limit
@@ -113,6 +114,7 @@ interface IptvDao {
         profileId: Long,
         contentType: String,
         favoriteOnly: Boolean,
+        excludedGroups: List<String>,
         limit: Int,
     ): Flow<List<ChannelListItem>>
 
@@ -149,6 +151,55 @@ interface IptvDao {
 
     @Query("SELECT * FROM channels WHERE id = :channelId")
     fun observeChannel(channelId: Long): Flow<ChannelEntity?>
+
+    @Query("SELECT * FROM channels WHERE id = :channelId")
+    suspend fun getChannel(channelId: Long): ChannelEntity?
+
+    @Query(
+        """
+        SELECT c.* FROM channels c
+        LEFT JOIN channel_user_states u
+          ON u.profile_id = c.profile_id AND u.provider_key = c.provider_key
+        WHERE c.profile_id = :profileId
+          AND c.content_type IN ('LIVE', 'UNKNOWN')
+          AND (:category IS NULL OR c.group_name = :category)
+          AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
+          AND (c.normalized_name < :currentName
+               OR (c.normalized_name = :currentName AND c.id < :currentId))
+        ORDER BY c.normalized_name DESC, c.id DESC
+        LIMIT 1
+        """,
+    )
+    suspend fun previousLiveChannel(
+        profileId: Long,
+        currentId: Long,
+        currentName: String,
+        category: String?,
+        favoriteOnly: Boolean,
+    ): ChannelEntity?
+
+    @Query(
+        """
+        SELECT c.* FROM channels c
+        LEFT JOIN channel_user_states u
+          ON u.profile_id = c.profile_id AND u.provider_key = c.provider_key
+        WHERE c.profile_id = :profileId
+          AND c.content_type IN ('LIVE', 'UNKNOWN')
+          AND (:category IS NULL OR c.group_name = :category)
+          AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
+          AND (c.normalized_name > :currentName
+               OR (c.normalized_name = :currentName AND c.id > :currentId))
+        ORDER BY c.normalized_name, c.id
+        LIMIT 1
+        """,
+    )
+    suspend fun nextLiveChannel(
+        profileId: Long,
+        currentId: Long,
+        currentName: String,
+        category: String?,
+        favoriteOnly: Boolean,
+    ): ChannelEntity?
 
     @Query("SELECT * FROM channels WHERE profile_id = :profileId ORDER BY normalized_name")
     suspend fun getChannels(profileId: Long): List<ChannelEntity>

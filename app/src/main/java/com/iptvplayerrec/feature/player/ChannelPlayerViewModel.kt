@@ -6,6 +6,16 @@ import androidx.lifecycle.viewModelScope
 import com.iptvplayerrec.data.local.ChannelEntity
 import com.iptvplayerrec.data.repository.PlaylistRepository
 import com.iptvplayerrec.playback.PlayerController
+import com.iptvplayerrec.playback.PlayerContentType
+import com.iptvplayerrec.playback.LiveBrowseContext
+import com.iptvplayerrec.playback.LiveChannelDirection
+import com.iptvplayerrec.playback.PlaybackRecoveryUiState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
@@ -17,37 +27,109 @@ import kotlinx.coroutines.launch
 interface PlayerScreenViewModel {
     val controller: PlayerController
     val title: StateFlow<String?>
+    val contentType: StateFlow<PlayerContentType>
+    val previousEpisodeId: StateFlow<Long?>
+    val nextEpisodeId: StateFlow<Long?>
+    val recoveryState: StateFlow<PlaybackRecoveryUiState>
+    val channelChange: StateFlow<ChannelChangeUiState?>
+    val resumePrompt: StateFlow<ResumePlaybackPrompt?>
+    fun previousLiveChannel()
+    fun nextLiveChannel()
+    fun onUserSeek()
+    fun retryManually()
     fun onAppBackgrounded()
+    fun onPictureInPictureChanged(isInPictureInPicture: Boolean)
+    fun resumePlayback()
+    fun restartPlayback()
+    fun onPlayerLeaving()
 }
 
+data class ResumePlaybackPrompt(val positionMs: Long)
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class ChannelPlayerViewModel(
     override val controller: PlayerController,
-    repository: PlaylistRepository,
+    private val repository: PlaylistRepository,
     channelId: Long,
+    private val liveContext: LiveBrowseContext = LiveBrowseContext(),
 ) : ViewModel(), PlayerScreenViewModel {
-    val channel: StateFlow<ChannelEntity?> = repository.observeChannel(channelId)
+    private val currentChannelId = MutableStateFlow(channelId)
+    val channel: StateFlow<ChannelEntity?> = currentChannelId.flatMapLatest(repository::observeChannel)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     override val title: StateFlow<String?> = channel.map { it?.name }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    override val contentType: StateFlow<PlayerContentType> = channel.map { selected ->
+        when (selected?.contentType) {
+            "MOVIE" -> PlayerContentType.MOVIE
+            "SERIES" -> PlayerContentType.EPISODE
+            else -> PlayerContentType.LIVE
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlayerContentType.LIVE)
+    override val previousEpisodeId = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
+    override val nextEpisodeId = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
+    private val recoveryManager = PlayerRecoveryManager(viewModelScope, controller)
+    override val recoveryState: StateFlow<PlaybackRecoveryUiState> = recoveryManager.state
+    private val mutableChannelChange = MutableStateFlow<ChannelChangeUiState?>(null)
+    override val channelChange: StateFlow<ChannelChangeUiState?> = mutableChannelChange.asStateFlow()
+    override val resumePrompt = MutableStateFlow<ResumePlaybackPrompt?>(null).asStateFlow()
+    private var channelChangeJob: Job? = null
+    private var selectionGeneration = 0L
 
     init {
         viewModelScope.launch {
+            val generation = ++selectionGeneration
             val selected = channel.filterNotNull().first()
+            if (generation != selectionGeneration) return@launch
+            recoveryManager.onMediaChanged()
             controller.play(selected.streamUrl)
         }
     }
 
-    override fun onAppBackgrounded() = controller.pause()
+    override fun previousLiveChannel() = changeLiveChannel(LiveChannelDirection.PREVIOUS)
+    override fun nextLiveChannel() = changeLiveChannel(LiveChannelDirection.NEXT)
+    override fun onUserSeek() = recoveryManager.onUserSeek()
+    override fun retryManually() = recoveryManager.retryManually()
 
-    override fun onCleared() = controller.release()
+    private fun changeLiveChannel(direction: LiveChannelDirection) {
+        if (contentType.value != PlayerContentType.LIVE) return
+        val generation = ++selectionGeneration
+        channelChangeJob?.cancel()
+        channelChangeJob = viewModelScope.launch {
+            val adjacent = repository.adjacentLiveChannel(currentChannelId.value, liveContext, direction)
+                ?: return@launch
+            if (generation != selectionGeneration) return@launch
+            recoveryManager.onMediaChanged()
+            currentChannelId.value = adjacent.id
+            mutableChannelChange.value = ChannelChangeUiState(adjacent.name, adjacent.logoUrl)
+            controller.play(adjacent.streamUrl)
+            delay(CHANNEL_CHANGE_FEEDBACK_MS)
+            if (generation == selectionGeneration) mutableChannelChange.value = null
+        }
+    }
+
+    override fun onAppBackgrounded() = controller.pause()
+    override fun onPictureInPictureChanged(isInPictureInPicture: Boolean) = Unit
+    override fun resumePlayback() = Unit
+    override fun restartPlayback() = Unit
+    override fun onPlayerLeaving() = Unit
+
+    override fun onCleared() {
+        recoveryManager.cancel()
+        controller.release()
+    }
 
     class Factory(
         private val controllerProvider: () -> PlayerController,
         private val repository: PlaylistRepository,
         private val channelId: Long,
+        private val liveContext: LiveBrowseContext = LiveBrowseContext(),
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            ChannelPlayerViewModel(controllerProvider(), repository, channelId) as T
+            ChannelPlayerViewModel(controllerProvider(), repository, channelId, liveContext) as T
+    }
+
+    private companion object {
+        const val CHANNEL_CHANGE_FEEDBACK_MS = 1_200L
     }
 }

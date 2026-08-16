@@ -24,7 +24,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         EpisodeEntity::class,
         ContentUserStateEntity::class,
     ],
-    version = 3,
+    version = 5,
     exportSchema = true,
 )
 abstract class IptvDatabase : RoomDatabase() {
@@ -37,7 +37,7 @@ abstract class IptvDatabase : RoomDatabase() {
                 context.applicationContext,
                 IptvDatabase::class.java,
                 "iptv-library.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -80,6 +80,48 @@ abstract class IptvDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_episodes_profile_id_provider_series_id_season_number_sort_order ON episodes(profile_id, provider_series_id, season_number, sort_order)")
                 db.execSQL("""CREATE TABLE IF NOT EXISTS content_user_states (profile_id INTEGER NOT NULL, content_type TEXT NOT NULL, provider_content_id INTEGER NOT NULL, is_favorite INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(profile_id, content_type, provider_content_id), FOREIGN KEY(profile_id) REFERENCES playlist_profiles(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_content_user_states_profile_id ON content_user_states(profile_id)")
+            }
+        }
+
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val replacements = listOf(
+                    "Ç" to "c",
+                    "ç" to "c",
+                    "Ğ" to "g",
+                    "ğ" to "g",
+                    "İ" to "i",
+                    "ı" to "i",
+                    "I" to "i",
+                    "Ö" to "o",
+                    "ö" to "o",
+                    "Ş" to "s",
+                    "ş" to "s",
+                    "Ü" to "u",
+                    "ü" to "u",
+                )
+                listOf("channels", "channel_staging", "xtream_live", "movies", "series").forEach { table ->
+                    replacements.forEach { (source, replacement) ->
+                        db.execSQL(
+                            "UPDATE $table SET normalized_name = REPLACE(normalized_name, ?, ?)",
+                            arrayOf(source, replacement),
+                        )
+                    }
+                    db.execSQL("UPDATE $table SET normalized_name = LOWER(normalized_name)")
+                }
+            }
+        }
+
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE content_user_states ADD COLUMN position_ms INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE content_user_states ADD COLUMN duration_ms INTEGER")
+                db.execSQL("ALTER TABLE content_user_states ADD COLUMN last_watched_at INTEGER")
+                db.execSQL("ALTER TABLE content_user_states ADD COLUMN is_completed INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_content_user_states_profile_id_content_type_last_watched_at " +
+                        "ON content_user_states(profile_id, content_type, last_watched_at)",
+                )
             }
         }
     }

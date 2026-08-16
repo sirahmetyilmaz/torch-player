@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,6 +28,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -40,7 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.iptvplayerrec.R
-import com.iptvplayerrec.data.local.EpisodeEntity
+import com.iptvplayerrec.data.local.EpisodeListItem
+import com.iptvplayerrec.playback.WatchProgressPolicy
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
 import java.util.Locale
@@ -53,6 +57,7 @@ fun MovieDetailScreen(viewModel: MovieDetailViewModel, onBack: () -> Unit, onPla
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val loadFailed by viewModel.loadFailed.collectAsStateWithLifecycle()
     val favorite by viewModel.favorite.collectAsStateWithLifecycle()
+    val progress by viewModel.progress.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -90,6 +95,14 @@ fun MovieDetailScreen(viewModel: MovieDetailViewModel, onBack: () -> Unit, onPla
                             Icon(Icons.Outlined.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.play_movie))
+                        }
+                        progress?.let { state ->
+                            WatchProgressPolicy.progressFraction(state.positionMs, state.durationMs)?.let { fraction ->
+                                LinearProgressIndicator(
+                                    progress = { fraction },
+                                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -205,8 +218,8 @@ fun SeriesDetailScreen(
                         modifier = Modifier.fillParentMaxHeight(0.35f),
                     )
                 }
-                else -> items(episodes, key = { it.providerEpisodeId }) { episode ->
-                    EpisodeRow(episode) { onEpisodeSelected(episode.providerEpisodeId) }
+                else -> items(episodes, key = { it.episode.providerEpisodeId }) { episode ->
+                    EpisodeRow(episode) { onEpisodeSelected(episode.episode.providerEpisodeId) }
                 }
             }
         }
@@ -214,7 +227,8 @@ fun SeriesDetailScreen(
 }
 
 @Composable
-private fun EpisodeRow(episode: EpisodeEntity, onClick: () -> Unit) {
+private fun EpisodeRow(item: EpisodeListItem, onClick: () -> Unit) {
+    val episode = item.episode
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick)
             .padding(horizontal = AppSpacing.screen, vertical = 12.dp),
@@ -233,8 +247,22 @@ private fun EpisodeRow(episode: EpisodeEntity, onClick: () -> Unit) {
             formattedDuration(episode.durationSeconds, episode.duration)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (!item.watchCompleted) {
+                WatchProgressPolicy.progressFraction(item.watchPositionMs, item.watchDurationMs)?.let { progress ->
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp),
+                    )
+                }
+            }
         }
-        Icon(Icons.Outlined.PlayArrow, contentDescription = stringResource(R.string.play_episode))
+        Icon(
+            if (item.watchCompleted) Icons.Outlined.CheckCircle else Icons.Outlined.PlayArrow,
+            contentDescription = stringResource(
+                if (item.watchCompleted) R.string.episode_completed else R.string.play_episode,
+            ),
+            tint = if (item.watchCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

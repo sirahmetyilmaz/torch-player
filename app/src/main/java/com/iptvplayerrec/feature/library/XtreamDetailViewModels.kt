@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.iptvplayerrec.data.repository.XtreamRepository
+import com.iptvplayerrec.playback.WatchProgressContentType
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,6 +28,8 @@ class MovieDetailViewModel(
     val favorite = repository.observeFavorite(profileId, com.iptvplayerrec.data.m3u.ContentType.MOVIE, streamId)
         .map { it?.isFavorite == true }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val progress = repository.observeWatchProgress(profileId, WatchProgressContentType.MOVIE, streamId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {
         viewModelScope.launch {
@@ -69,7 +72,7 @@ class SeriesDetailViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val selectedSeason = MutableStateFlow<Int?>(null)
     val episodes = selectedSeason.flatMapLatest { season ->
-        repository.observeEpisodes(profileId, seriesId, season)
+        repository.observeEpisodesWithProgress(profileId, seriesId, season)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val loading = MutableStateFlow(true)
     val loadFailed = MutableStateFlow(false)

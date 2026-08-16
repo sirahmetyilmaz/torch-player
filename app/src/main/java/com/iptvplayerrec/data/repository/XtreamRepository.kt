@@ -6,7 +6,6 @@ import androidx.paging.PagingData
 import androidx.room.withTransaction
 import com.iptvplayerrec.core.security.CredentialCipher
 import com.iptvplayerrec.data.local.ContentCategoryEntity
-import com.iptvplayerrec.data.local.ContentUserStateEntity
 import com.iptvplayerrec.data.local.EpisodeEntity
 import com.iptvplayerrec.data.local.IptvDatabase
 import com.iptvplayerrec.data.local.MovieDetailEntity
@@ -32,6 +31,10 @@ import com.iptvplayerrec.data.xtream.XtreamFailure
 import com.iptvplayerrec.data.xtream.XtreamSeriesInfo
 import com.iptvplayerrec.data.xtream.XtreamStreamUrlFactory
 import com.iptvplayerrec.data.xtream.XtreamService
+import com.iptvplayerrec.playback.LiveBrowseContext
+import com.iptvplayerrec.playback.LiveChannelDirection
+import com.iptvplayerrec.playback.WatchProgressPolicy
+import com.iptvplayerrec.playback.WatchProgressContentType
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -307,20 +310,53 @@ class XtreamRepository(
     }
 
     fun observeAccount(profileId: Long) = dao.observeAccount(profileId)
-    fun observeLivePreview(profileId: Long, favorites: Boolean = false, limit: Int = HOME_PREVIEW_LIMIT) =
-        dao.observeLivePreview(profileId, favorites, limit.also { require(it in 1..50) })
-    fun observeMoviePreview(profileId: Long, limit: Int = HOME_PREVIEW_LIMIT) =
-        dao.observeMoviePreview(profileId, limit.also { require(it in 1..50) })
-    fun observeSeriesPreview(profileId: Long, limit: Int = HOME_PREVIEW_LIMIT) =
-        dao.observeSeriesPreview(profileId, limit.also { require(it in 1..50) })
+    fun observeLivePreview(
+        profileId: Long,
+        favorites: Boolean = false,
+        limit: Int = HOME_PREVIEW_LIMIT,
+        excludedCategoryIds: List<String> = emptyList(),
+    ) = dao.observeLivePreview(
+        profileId,
+        favorites,
+        excludedCategoryIds.ifEmpty { listOf(HOME_FILTER_SENTINEL) },
+        limit.also { require(it in 1..50) },
+    )
+    fun observeMoviePreview(
+        profileId: Long,
+        limit: Int = HOME_PREVIEW_LIMIT,
+        excludedCategoryIds: List<String> = emptyList(),
+    ) = dao.observeMoviePreview(
+        profileId,
+        excludedCategoryIds.ifEmpty { listOf(HOME_FILTER_SENTINEL) },
+        limit.also { require(it in 1..50) },
+    )
+    fun observeSeriesPreview(
+        profileId: Long,
+        limit: Int = HOME_PREVIEW_LIMIT,
+        excludedCategoryIds: List<String> = emptyList(),
+    ) = dao.observeSeriesPreview(
+        profileId,
+        excludedCategoryIds.ifEmpty { listOf(HOME_FILTER_SENTINEL) },
+        limit.also { require(it in 1..50) },
+    )
     fun observeFavorite(profileId: Long, type: ContentType, contentId: Long) =
         dao.observeContentUserState(profileId, type.name, contentId)
+    fun observeWatchProgress(profileId: Long, type: WatchProgressContentType, contentId: Long) =
+        dao.observeWatchProgress(profileId, type.name, contentId)
+    fun observeContinueWatching(profileId: Long, limit: Int = HOME_PREVIEW_LIMIT) =
+        dao.observeContinueWatching(
+            profileId,
+            WatchProgressPolicy.MIN_MEANINGFUL_POSITION_MS,
+            limit.also { require(it in 1..50) },
+        )
     fun observeMovie(profileId: Long, streamId: Long) = dao.observeMovie(profileId, streamId)
     fun observeMovieDetail(profileId: Long, streamId: Long) = dao.observeMovieDetail(profileId, streamId)
     fun observeSeries(profileId: Long, seriesId: Long) = dao.observeSeries(profileId, seriesId)
     fun observeSeasons(profileId: Long, seriesId: Long) = dao.observeSeasons(profileId, seriesId)
     fun observeEpisodes(profileId: Long, seriesId: Long, seasonNumber: Int?) =
         dao.observeEpisodes(profileId, seriesId, seasonNumber)
+    fun observeEpisodesWithProgress(profileId: Long, seriesId: Long, seasonNumber: Int?) =
+        dao.observeEpisodesWithProgress(profileId, seriesId, seasonNumber)
 
     suspend fun ensureMovieDetail(profileId: Long, streamId: Long, force: Boolean = false) {
         if (!force && dao.getMovieDetail(profileId, streamId) != null) return
@@ -369,10 +405,32 @@ class XtreamRepository(
     }
 
     suspend fun toggleFavorite(profileId: Long, type: ContentType, contentId: Long, favorite: Boolean) {
-        dao.upsertContentUserState(
-            ContentUserStateEntity(profileId, type.name, contentId, favorite, System.currentTimeMillis()),
+        dao.setFavoritePreservingProgress(profileId, type.name, contentId, favorite, System.currentTimeMillis())
+    }
+
+    suspend fun saveWatchProgress(
+        profileId: Long,
+        type: WatchProgressContentType,
+        contentId: Long,
+        positionMs: Long,
+        durationMs: Long?,
+    ) {
+        if (!WatchProgressPolicy.isMeaningful(positionMs, durationMs)) return
+        val now = System.currentTimeMillis()
+        dao.saveWatchProgress(
+            profileId,
+            type.name,
+            contentId,
+            positionMs.coerceAtLeast(0L),
+            durationMs?.takeIf { it > 0L },
+            now,
+            WatchProgressPolicy.isCompleted(positionMs, durationMs),
+            now,
         )
     }
+
+    suspend fun resetWatchProgress(profileId: Long, type: WatchProgressContentType, contentId: Long) =
+        dao.resetWatchProgress(profileId, type.name, contentId, System.currentTimeMillis())
 
     suspend fun livePlayback(profileId: Long, streamId: Long): XtreamPlayback {
         val profile = requireXtreamProfile(profileId)
@@ -385,6 +443,31 @@ class XtreamRepository(
                 account?.allowedOutputFormats?.split(',').orEmpty(), stream.directSource,
             ),
         )
+    }
+
+    suspend fun adjacentLive(
+        profileId: Long,
+        streamId: Long,
+        context: LiveBrowseContext,
+        direction: LiveChannelDirection,
+    ): XtreamLiveEntity? {
+        val current = dao.getLive(profileId, streamId) ?: return null
+        return when (direction) {
+            LiveChannelDirection.PREVIOUS -> dao.previousLive(
+                profileId,
+                current.providerStreamId,
+                current.normalizedName,
+                context.categoryKey,
+                context.favorites,
+            )
+            LiveChannelDirection.NEXT -> dao.nextLive(
+                profileId,
+                current.providerStreamId,
+                current.normalizedName,
+                context.categoryKey,
+                context.favorites,
+            )
+        }
     }
 
     suspend fun moviePlayback(profileId: Long, streamId: Long): XtreamPlayback {
@@ -407,6 +490,24 @@ class XtreamRepository(
             XtreamStreamUrlFactory.episode(
                 requireNotNull(profile.serverUrl), credentials(profile), episodeId,
                 episode.containerExtension, episode.directSource,
+            ),
+        )
+    }
+
+    suspend fun episodeNeighbors(profileId: Long, episodeId: Long): EpisodeNeighbors {
+        val episode = requireNotNull(dao.getEpisode(profileId, episodeId))
+        return EpisodeNeighbors(
+            previousEpisodeId = dao.getPreviousEpisodeId(
+                profileId,
+                episode.providerSeriesId,
+                episode.seasonNumber,
+                episode.sortOrder,
+            ),
+            nextEpisodeId = dao.getNextEpisodeId(
+                profileId,
+                episode.providerSeriesId,
+                episode.seasonNumber,
+                episode.sortOrder,
             ),
         )
     }
@@ -452,11 +553,14 @@ class XtreamRepository(
 
     private companion object {
         const val HOME_PREVIEW_LIMIT = 14
+        const val HOME_FILTER_SENTINEL = "__home_filter_none__"
         val pagingConfig = PagingConfig(pageSize = 60, prefetchDistance = 20, enablePlaceholders = false)
     }
 }
 
 data class XtreamPlayback(val title: String, val url: String)
+
+data class EpisodeNeighbors(val previousEpisodeId: Long?, val nextEpisodeId: Long?)
 data class XtreamSyncResult(val liveCount: Int, val movieCount: Int, val seriesCount: Int)
 
 sealed interface XtreamSyncStage {

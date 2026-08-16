@@ -25,6 +25,11 @@ import com.iptvplayerrec.data.xtream.XtreamSeason
 import com.iptvplayerrec.data.xtream.XtreamSeries
 import com.iptvplayerrec.data.xtream.XtreamSeriesInfo
 import com.iptvplayerrec.data.xtream.XtreamService
+import com.iptvplayerrec.playback.LiveBrowseContext
+import com.iptvplayerrec.playback.LiveChannelDirection
+import com.iptvplayerrec.playback.WatchProgressPolicy
+import com.iptvplayerrec.playback.WatchProgressContentType
+import com.iptvplayerrec.feature.home.HomeLanguagePolicy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -163,6 +168,73 @@ class XtreamRepositoryDatabaseTest {
         assertEquals(listOf(101L, 201L), repository.observeEpisodes(profileId, 30, null).first().map { it.providerEpisodeId })
         assertFalse(repository.moviePlayback(profileId, 20).url.contains(" "))
         assertTrue(repository.episodePlayback(profileId, 101).url.endsWith("/101.mkv"))
+        assertEquals(null, repository.episodeNeighbors(profileId, 101).previousEpisodeId)
+        assertEquals(201L, repository.episodeNeighbors(profileId, 101).nextEpisodeId)
+        assertEquals(101L, repository.episodeNeighbors(profileId, 201).previousEpisodeId)
+        assertEquals(null, repository.episodeNeighbors(profileId, 201).nextEpisodeId)
+    }
+
+    @Test
+    fun `watch progress is profile aware, refresh safe and reset preserves favorite`() = runBlocking {
+        val profileId = repository.addSource("İzleme", "http://example.test", "user", "pass")
+        repository.refresh(profileId) {}
+        repository.ensureSeriesDetail(profileId, 30)
+        repository.toggleFavorite(profileId, ContentType.MOVIE, 20, true)
+
+        repository.saveWatchProgress(profileId, WatchProgressContentType.MOVIE, 20, 5_000L, 5_400_000L)
+        assertEquals(
+            0L,
+            requireNotNull(
+                repository.observeWatchProgress(profileId, WatchProgressContentType.MOVIE, 20).first(),
+            ).positionMs,
+        )
+        repository.saveWatchProgress(profileId, WatchProgressContentType.MOVIE, 20, 42_000L, 5_400_000L)
+        repository.saveWatchProgress(profileId, WatchProgressContentType.EPISODE, 101, 90_000L, 600_000L)
+        repository.saveWatchProgress(profileId, WatchProgressContentType.EPISODE, 201, 570_000L, 600_000L)
+
+        val movieState = requireNotNull(
+            repository.observeWatchProgress(profileId, WatchProgressContentType.MOVIE, 20).first(),
+        )
+        assertTrue(movieState.isFavorite)
+        assertEquals(42_000L, movieState.positionMs)
+        assertEquals(5_400_000L, movieState.durationMs)
+        repository.toggleFavorite(profileId, ContentType.MOVIE, 20, false)
+        assertEquals(
+            42_000L,
+            requireNotNull(
+                repository.observeWatchProgress(profileId, WatchProgressContentType.MOVIE, 20).first(),
+            ).positionMs,
+        )
+        repository.toggleFavorite(profileId, ContentType.MOVIE, 20, true)
+        assertTrue(
+            requireNotNull(
+                repository.observeWatchProgress(profileId, WatchProgressContentType.EPISODE, 201).first(),
+            ).isCompleted,
+        )
+        assertEquals(2, repository.observeContinueWatching(profileId, 10).first().size)
+
+        val otherProfile = repository.addSource("Diğer", "http://other.example.test", "other", "pass")
+        assertEquals(
+            null,
+            repository.observeWatchProgress(otherProfile, WatchProgressContentType.MOVIE, 20).first(),
+        )
+
+        repository.refresh(profileId) {}
+        assertEquals(
+            42_000L,
+            requireNotNull(
+                repository.observeWatchProgress(profileId, WatchProgressContentType.MOVIE, 20).first(),
+            ).positionMs,
+        )
+
+        repository.resetWatchProgress(profileId, WatchProgressContentType.MOVIE, 20)
+        val reset = requireNotNull(
+            repository.observeWatchProgress(profileId, WatchProgressContentType.MOVIE, 20).first(),
+        )
+        assertTrue(reset.isFavorite)
+        assertEquals(0L, reset.positionMs)
+        assertFalse(reset.isCompleted)
+        assertTrue(WatchProgressPolicy.isMeaningful(42_000L, 5_400_000L))
     }
 
     @Test
@@ -173,6 +245,116 @@ class XtreamRepositoryDatabaseTest {
         assertEquals(1, repository.observeLivePreview(profileId, limit = 1).first().size)
         assertEquals(1, repository.observeMoviePreview(profileId, limit = 1).first().size)
         assertEquals(1, repository.observeSeriesPreview(profileId, limit = 1).first().size)
+    }
+
+    @Test
+    fun `home discovery excludes German categories while explicit favorites remain available`() = runBlocking {
+        val live = service.catalog.liveStreams.single()
+        val movie = service.catalog.movies.single()
+        val series = service.catalog.series.single()
+        service.catalog = service.catalog.copy(
+            liveCategories = listOf(XtreamCategory("de-live", "[DE] Canlı"), XtreamCategory("tr-live", "Ulusal")),
+            liveStreams = listOf(
+                live.copy(providerStreamId = 10, name = "Deutsch Live", providerCategoryId = "de-live"),
+                live.copy(providerStreamId = 11, name = "Türkçe Live", providerCategoryId = "tr-live"),
+            ),
+            movieCategories = listOf(XtreamCategory("de-movie", "GERMAN"), XtreamCategory("tr-movie", "Aksiyon")),
+            movies = listOf(
+                movie.copy(providerStreamId = 20, name = "Deutsch Film", providerCategoryId = "de-movie"),
+                movie.copy(providerStreamId = 21, name = "Türkçe Film", providerCategoryId = "tr-movie"),
+            ),
+            seriesCategories = listOf(XtreamCategory("de-series", "DEUTSCH"), XtreamCategory("tr-series", "Drama")),
+            series = listOf(
+                series.copy(providerSeriesId = 30, name = "Deutsch Serie", providerCategoryId = "de-series"),
+                series.copy(providerSeriesId = 31, name = "Türkçe Dizi", providerCategoryId = "tr-series"),
+            ),
+        )
+        val profileId = repository.addSource("Dil", "http://example.test", "user", "pass")
+        repository.refresh(profileId) {}
+
+        suspend fun excluded(type: ContentType) = repository.categories(profileId, type).first()
+            .filter { HomeLanguagePolicy.isGermanCategory(it.name) }
+            .map { it.providerCategoryId }
+
+        assertEquals(
+            listOf("Türkçe Live"),
+            repository.observeLivePreview(profileId, excludedCategoryIds = excluded(ContentType.LIVE)).first().map { it.name },
+        )
+        assertEquals(
+            listOf("Türkçe Film"),
+            repository.observeMoviePreview(profileId, excludedCategoryIds = excluded(ContentType.MOVIE)).first().map { it.name },
+        )
+        assertEquals(
+            listOf("Türkçe Dizi"),
+            repository.observeSeriesPreview(profileId, excludedCategoryIds = excluded(ContentType.SERIES)).first().map { it.name },
+        )
+
+        repository.toggleFavorite(profileId, ContentType.LIVE, 10, true)
+        assertEquals(
+            listOf("Deutsch Live"),
+            repository.observeLivePreview(profileId, favorites = true).first().map { it.name },
+        )
+    }
+
+    @Test
+    fun `Xtream live movie and series paging search uses Turkish canonical names`() = runBlocking {
+        service.catalog = service.catalog.copy(
+            liveStreams = listOf(service.catalog.liveStreams.single().copy(name = "Şampiyon")),
+            movies = listOf(service.catalog.movies.single().copy(name = "Gönül")),
+            series = listOf(service.catalog.series.single().copy(name = "Üç Kız Kardeş")),
+        )
+        val profileId = repository.addSource("Arama", "http://example.test", "user", "pass")
+        repository.refresh(profileId) {}
+
+        assertEquals(
+            listOf("Şampiyon"),
+            page(database.xtreamDao().pagingLive(profileId, null, "%sampiyon%", false)).map { it.name },
+        )
+        assertEquals(
+            listOf("Gönül"),
+            page(database.xtreamDao().pagingMovies(profileId, null, "%gonul%", false, false)).map { it.name },
+        )
+        assertEquals(
+            listOf("Üç Kız Kardeş"),
+            page(database.xtreamDao().pagingSeries(profileId, null, "%uc kiz kardes%", false, false)).map { it.name },
+        )
+    }
+
+    @Test
+    fun `Xtream adjacent live lookup respects category favorites and profile boundaries`() = runBlocking {
+        val source = service.catalog.liveStreams.single()
+        service.catalog = service.catalog.copy(
+            liveStreams = listOf(
+                source.copy(providerStreamId = 10, name = "Alfa", providerCategoryId = "10"),
+                source.copy(providerStreamId = 11, name = "Beta", providerCategoryId = "10"),
+                source.copy(providerStreamId = 12, name = "Gama", providerCategoryId = "10"),
+                source.copy(providerStreamId = 13, name = "Zeta", providerCategoryId = "11"),
+            ),
+        )
+        val profileId = repository.addSource("Komşular", "http://example.test", "user", "pass")
+        repository.refresh(profileId) {}
+
+        assertEquals(
+            "Alfa",
+            repository.adjacentLive(profileId, 11, LiveBrowseContext(categoryKey = "10"), LiveChannelDirection.PREVIOUS)
+                ?.name,
+        )
+        assertEquals(
+            "Gama",
+            repository.adjacentLive(profileId, 11, LiveBrowseContext(categoryKey = "10"), LiveChannelDirection.NEXT)
+                ?.name,
+        )
+        repository.toggleFavorite(profileId, ContentType.LIVE, 11, true)
+        repository.toggleFavorite(profileId, ContentType.LIVE, 12, true)
+        assertEquals(
+            "Gama",
+            repository.adjacentLive(profileId, 11, LiveBrowseContext(favorites = true), LiveChannelDirection.NEXT)
+                ?.name,
+        )
+        assertEquals(
+            null,
+            repository.adjacentLive(profileId, 999_999L, LiveBrowseContext(), LiveChannelDirection.NEXT),
+        )
     }
 
     private suspend fun loadLive(profileId: Long, favorites: Boolean = false): List<XtreamLiveListItem> =

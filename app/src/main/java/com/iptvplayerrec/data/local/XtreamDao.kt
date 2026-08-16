@@ -17,7 +17,59 @@ interface XtreamDao {
     @Upsert suspend fun upsertSeriesDetailCache(cache: SeriesDetailCacheEntity)
     @Upsert suspend fun upsertSeasons(seasons: List<SeasonEntity>)
     @Upsert suspend fun upsertEpisodes(episodes: List<EpisodeEntity>)
-    @Upsert suspend fun upsertContentUserState(state: ContentUserStateEntity)
+    @Query(
+        """
+        INSERT INTO content_user_states(
+            profile_id, content_type, provider_content_id, is_favorite, updated_at,
+            position_ms, duration_ms, last_watched_at, is_completed
+        ) VALUES (:profileId, :contentType, :contentId, :favorite, :updatedAt, 0, NULL, NULL, 0)
+        ON CONFLICT(profile_id, content_type, provider_content_id) DO UPDATE SET
+            is_favorite = excluded.is_favorite,
+            updated_at = excluded.updated_at
+        """,
+    )
+    suspend fun setFavoritePreservingProgress(
+        profileId: Long,
+        contentType: String,
+        contentId: Long,
+        favorite: Boolean,
+        updatedAt: Long,
+    )
+
+    @Query(
+        """
+        INSERT INTO content_user_states(
+            profile_id, content_type, provider_content_id, is_favorite, updated_at,
+            position_ms, duration_ms, last_watched_at, is_completed
+        ) VALUES (:profileId, :contentType, :contentId, 0, :updatedAt, :positionMs, :durationMs, :lastWatchedAt, :completed)
+        ON CONFLICT(profile_id, content_type, provider_content_id) DO UPDATE SET
+            updated_at = excluded.updated_at,
+            position_ms = excluded.position_ms,
+            duration_ms = excluded.duration_ms,
+            last_watched_at = excluded.last_watched_at,
+            is_completed = excluded.is_completed
+        """,
+    )
+    suspend fun saveWatchProgress(
+        profileId: Long,
+        contentType: String,
+        contentId: Long,
+        positionMs: Long,
+        durationMs: Long?,
+        lastWatchedAt: Long,
+        completed: Boolean,
+        updatedAt: Long,
+    )
+
+    @Query(
+        """
+        UPDATE content_user_states
+        SET position_ms = 0, duration_ms = NULL, last_watched_at = NULL, is_completed = 0,
+            updated_at = :updatedAt
+        WHERE profile_id = :profileId AND content_type = :contentType AND provider_content_id = :contentId
+        """,
+    )
+    suspend fun resetWatchProgress(profileId: Long, contentType: String, contentId: Long, updatedAt: Long)
 
     @Query("DELETE FROM content_categories WHERE profile_id = :profileId AND sync_generation != :generation")
     suspend fun deleteStaleCategories(profileId: Long, generation: String)
@@ -75,7 +127,10 @@ interface XtreamDao {
     @Query(
         """
         SELECT m.provider_stream_id, m.name, m.stream_icon, m.rating,
-               COALESCE(u.is_favorite, 0) AS is_favorite
+               COALESCE(u.is_favorite, 0) AS is_favorite,
+               COALESCE(u.position_ms, 0) AS watch_position_ms,
+               u.duration_ms AS watch_duration_ms,
+               COALESCE(u.is_completed, 0) AS watch_completed
         FROM movies m
         LEFT JOIN content_user_states u
           ON u.profile_id = m.profile_id AND u.content_type = 'MOVIE'
@@ -136,28 +191,42 @@ interface XtreamDao {
          AND u.provider_content_id = l.provider_stream_id
         WHERE l.profile_id = :profileId
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
+          AND (l.provider_category_id IS NULL OR l.provider_category_id NOT IN (:excludedCategoryIds))
         ORDER BY CASE WHEN COALESCE(u.is_favorite, 0) = 1 THEN 0 ELSE 1 END,
                  CASE WHEN l.channel_number IS NULL THEN 1 ELSE 0 END,
                  l.channel_number, l.normalized_name
         LIMIT :limit
         """,
     )
-    fun observeLivePreview(profileId: Long, favoriteOnly: Boolean, limit: Int): Flow<List<XtreamLiveListItem>>
+    fun observeLivePreview(
+        profileId: Long,
+        favoriteOnly: Boolean,
+        excludedCategoryIds: List<String>,
+        limit: Int,
+    ): Flow<List<XtreamLiveListItem>>
 
     @Query(
         """
         SELECT m.provider_stream_id, m.name, m.stream_icon, m.rating,
-               COALESCE(u.is_favorite, 0) AS is_favorite
+               COALESCE(u.is_favorite, 0) AS is_favorite,
+               COALESCE(u.position_ms, 0) AS watch_position_ms,
+               u.duration_ms AS watch_duration_ms,
+               COALESCE(u.is_completed, 0) AS watch_completed
         FROM movies m
         LEFT JOIN content_user_states u
           ON u.profile_id = m.profile_id AND u.content_type = 'MOVIE'
          AND u.provider_content_id = m.provider_stream_id
         WHERE m.profile_id = :profileId AND m.added_at IS NOT NULL
+          AND (m.provider_category_id IS NULL OR m.provider_category_id NOT IN (:excludedCategoryIds))
         ORDER BY m.added_at DESC, m.provider_stream_id DESC
         LIMIT :limit
         """,
     )
-    fun observeMoviePreview(profileId: Long, limit: Int): Flow<List<MovieListItem>>
+    fun observeMoviePreview(
+        profileId: Long,
+        excludedCategoryIds: List<String>,
+        limit: Int,
+    ): Flow<List<MovieListItem>>
 
     @Query(
         """
@@ -168,11 +237,74 @@ interface XtreamDao {
           ON u.profile_id = s.profile_id AND u.content_type = 'SERIES'
          AND u.provider_content_id = s.provider_series_id
         WHERE s.profile_id = :profileId AND s.last_modified IS NOT NULL
+          AND (s.provider_category_id IS NULL OR s.provider_category_id NOT IN (:excludedCategoryIds))
         ORDER BY s.last_modified DESC, s.provider_series_id DESC
         LIMIT :limit
         """,
     )
-    fun observeSeriesPreview(profileId: Long, limit: Int): Flow<List<SeriesListItem>>
+    fun observeSeriesPreview(
+        profileId: Long,
+        excludedCategoryIds: List<String>,
+        limit: Int,
+    ): Flow<List<SeriesListItem>>
+
+    @Query(
+        """
+        SELECT e.*, COALESCE(u.position_ms, 0) AS watch_position_ms,
+               u.duration_ms AS watch_duration_ms,
+               COALESCE(u.is_completed, 0) AS watch_completed
+        FROM episodes e
+        LEFT JOIN content_user_states u
+          ON u.profile_id = e.profile_id AND u.content_type = 'EPISODE'
+         AND u.provider_content_id = e.provider_episode_id
+        WHERE e.profile_id = :profileId AND e.provider_series_id = :seriesId
+          AND (:seasonNumber IS NULL OR e.season_number = :seasonNumber)
+        ORDER BY e.season_number, e.sort_order
+        """,
+    )
+    fun observeEpisodesWithProgress(
+        profileId: Long,
+        seriesId: Long,
+        seasonNumber: Int?,
+    ): Flow<List<EpisodeListItem>>
+
+    @Query("SELECT * FROM content_user_states WHERE profile_id = :profileId AND content_type = :contentType AND provider_content_id = :contentId")
+    fun observeWatchProgress(profileId: Long, contentType: String, contentId: Long): Flow<ContentUserStateEntity?>
+
+    @Query(
+        """
+        SELECT 'MOVIE' AS content_type, m.provider_stream_id AS content_id, m.name AS title,
+               NULL AS secondary_title, m.stream_icon AS image_url, NULL AS season_number,
+               NULL AS episode_number, u.position_ms, u.duration_ms, u.last_watched_at
+        FROM content_user_states u
+        INNER JOIN movies m ON m.profile_id = u.profile_id AND m.provider_stream_id = u.provider_content_id
+        WHERE u.profile_id = :profileId AND u.content_type = 'MOVIE'
+          AND u.is_completed = 0 AND u.position_ms >= :minimumPosition
+        UNION ALL
+        SELECT 'EPISODE' AS content_type, e.provider_episode_id AS content_id, s.name AS title,
+               e.title AS secondary_title, COALESCE(e.image, s.cover) AS image_url, e.season_number,
+               e.episode_number, u.position_ms, u.duration_ms, u.last_watched_at
+        FROM content_user_states u
+        INNER JOIN episodes e ON e.profile_id = u.profile_id AND e.provider_episode_id = u.provider_content_id
+        INNER JOIN series s ON s.profile_id = e.profile_id AND s.provider_series_id = e.provider_series_id
+        WHERE u.profile_id = :profileId AND u.content_type = 'EPISODE'
+          AND u.is_completed = 0 AND u.position_ms >= :minimumPosition
+          AND e.provider_episode_id = (
+              SELECT e2.provider_episode_id
+              FROM content_user_states u2
+              INNER JOIN episodes e2
+                ON e2.profile_id = u2.profile_id AND e2.provider_episode_id = u2.provider_content_id
+              WHERE u2.profile_id = u.profile_id AND u2.content_type = 'EPISODE'
+                AND u2.is_completed = 0 AND u2.position_ms >= :minimumPosition
+                AND e2.provider_series_id = e.provider_series_id
+              ORDER BY u2.last_watched_at DESC, e2.season_number DESC, e2.sort_order DESC
+              LIMIT 1
+          )
+        ORDER BY last_watched_at DESC
+        LIMIT :limit
+        """,
+    )
+    fun observeContinueWatching(profileId: Long, minimumPosition: Long, limit: Int): Flow<List<ContinueWatchingItem>>
 
     @Query(
         """
@@ -258,6 +390,52 @@ interface XtreamDao {
     @Query("SELECT * FROM xtream_live WHERE profile_id = :profileId AND provider_stream_id = :streamId")
     suspend fun getLive(profileId: Long, streamId: Long): XtreamLiveEntity?
 
+    @Query(
+        """
+        SELECT l.* FROM xtream_live l
+        LEFT JOIN content_user_states u
+          ON u.profile_id = l.profile_id AND u.content_type = 'LIVE'
+         AND u.provider_content_id = l.provider_stream_id
+        WHERE l.profile_id = :profileId
+          AND (:categoryId IS NULL OR l.provider_category_id = :categoryId)
+          AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
+          AND (l.normalized_name < :currentName
+               OR (l.normalized_name = :currentName AND l.provider_stream_id < :currentId))
+        ORDER BY l.normalized_name DESC, l.provider_stream_id DESC
+        LIMIT 1
+        """,
+    )
+    suspend fun previousLive(
+        profileId: Long,
+        currentId: Long,
+        currentName: String,
+        categoryId: String?,
+        favoriteOnly: Boolean,
+    ): XtreamLiveEntity?
+
+    @Query(
+        """
+        SELECT l.* FROM xtream_live l
+        LEFT JOIN content_user_states u
+          ON u.profile_id = l.profile_id AND u.content_type = 'LIVE'
+         AND u.provider_content_id = l.provider_stream_id
+        WHERE l.profile_id = :profileId
+          AND (:categoryId IS NULL OR l.provider_category_id = :categoryId)
+          AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
+          AND (l.normalized_name > :currentName
+               OR (l.normalized_name = :currentName AND l.provider_stream_id > :currentId))
+        ORDER BY l.normalized_name, l.provider_stream_id
+        LIMIT 1
+        """,
+    )
+    suspend fun nextLive(
+        profileId: Long,
+        currentId: Long,
+        currentName: String,
+        categoryId: String?,
+        favoriteOnly: Boolean,
+    ): XtreamLiveEntity?
+
     @Query("SELECT * FROM movies WHERE profile_id = :profileId AND provider_stream_id = :streamId")
     fun observeMovie(profileId: Long, streamId: Long): Flow<MovieEntity?>
 
@@ -294,6 +472,38 @@ interface XtreamDao {
 
     @Query("SELECT * FROM episodes WHERE profile_id = :profileId AND provider_episode_id = :episodeId")
     suspend fun getEpisode(profileId: Long, episodeId: Long): EpisodeEntity?
+
+    @Query(
+        """
+        SELECT provider_episode_id FROM episodes
+        WHERE profile_id = :profileId AND provider_series_id = :seriesId
+          AND (season_number < :seasonNumber OR (season_number = :seasonNumber AND sort_order < :sortOrder))
+        ORDER BY season_number DESC, sort_order DESC
+        LIMIT 1
+        """,
+    )
+    suspend fun getPreviousEpisodeId(
+        profileId: Long,
+        seriesId: Long,
+        seasonNumber: Int,
+        sortOrder: Int,
+    ): Long?
+
+    @Query(
+        """
+        SELECT provider_episode_id FROM episodes
+        WHERE profile_id = :profileId AND provider_series_id = :seriesId
+          AND (season_number > :seasonNumber OR (season_number = :seasonNumber AND sort_order > :sortOrder))
+        ORDER BY season_number, sort_order
+        LIMIT 1
+        """,
+    )
+    suspend fun getNextEpisodeId(
+        profileId: Long,
+        seriesId: Long,
+        seasonNumber: Int,
+        sortOrder: Int,
+    ): Long?
 
     @Query("DELETE FROM seasons WHERE profile_id = :profileId AND provider_series_id = :seriesId")
     suspend fun deleteSeasons(profileId: Long, seriesId: Long)

@@ -1,0 +1,51 @@
+package com.iptvplayerrec.core.di
+
+import android.content.Context
+import com.iptvplayerrec.core.security.AndroidCredentialCipher
+import com.iptvplayerrec.core.security.CredentialCipher
+import com.iptvplayerrec.data.local.IptvDatabase
+import com.iptvplayerrec.data.repository.PlaylistRepository
+import com.iptvplayerrec.data.repository.XtreamRepository
+import com.iptvplayerrec.data.xtream.XtreamApiClient
+import com.iptvplayerrec.playback.Media3PlayerController
+import com.iptvplayerrec.playback.PlayerController
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+
+interface AppContainer {
+    val playlistRepository: PlaylistRepository
+    val xtreamRepository: XtreamRepository
+    fun createPlayerController(): PlayerController
+}
+
+class DefaultAppContainer(
+    private val applicationContext: Context,
+) : AppContainer {
+    private val database by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        IptvDatabase.create(applicationContext)
+    }
+
+    private val playlistHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    override val playlistRepository: PlaylistRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        PlaylistRepository(database, playlistHttpClient)
+    }
+
+    private val credentialCipher: CredentialCipher by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        AndroidCredentialCipher()
+    }
+
+    override val xtreamRepository: XtreamRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        XtreamRepository(database, XtreamApiClient(playlistHttpClient), credentialCipher)
+    }
+
+    override fun createPlayerController(): PlayerController =
+        Media3PlayerController(applicationContext)
+}

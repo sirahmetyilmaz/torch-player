@@ -1,0 +1,245 @@
+package com.iptvplayerrec.feature.source
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.iptvplayerrec.R
+import com.iptvplayerrec.data.local.PlaylistProfileEntity
+import com.iptvplayerrec.data.repository.PlaylistSyncState
+import com.iptvplayerrec.data.repository.XtreamSyncStage
+import com.iptvplayerrec.data.local.SourceType
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SourceManagementScreen(
+    viewModel: SourceManagementViewModel,
+    onBack: () -> Unit,
+    onAdd: () -> Unit,
+    onEdit: (Long) -> Unit,
+    onOpen: (Long) -> Unit,
+) {
+    val profiles by viewModel.profiles.collectAsStateWithLifecycle()
+    val syncStates by viewModel.syncStates.collectAsStateWithLifecycle()
+    val xtreamSyncStates by viewModel.xtreamSyncStates.collectAsStateWithLifecycle()
+    var pendingDelete by remember { mutableStateOf<PlaylistProfileEntity?>(null) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.sources)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back))
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onAdd) {
+                        Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.add))
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (profiles.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(padding).padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.Add,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+                Text(stringResource(R.string.no_sources), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.no_sources_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Button(onClick = onAdd, modifier = Modifier.padding(top = 16.dp)) {
+                    Text(stringResource(R.string.add_source))
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(profiles, key = { it.id }) { profile ->
+                    SourceCard(
+                        profile = profile,
+                        syncState = syncStates[profile.id],
+                        xtreamSyncStage = xtreamSyncStates[profile.id],
+                        onOpen = { onOpen(profile.id) },
+                        onRefresh = { viewModel.refresh(profile.id) },
+                        onEdit = { onEdit(profile.id) },
+                        onDelete = { pendingDelete = profile },
+                    )
+                }
+            }
+        }
+    }
+    pendingDelete?.let { profile ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(stringResource(R.string.delete_source_title)) },
+            text = { Text(stringResource(R.string.delete_source_message, profile.name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.delete(profile.id)
+                    pendingDelete = null
+                }) { Text(stringResource(R.string.delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SourceCard(
+    profile: PlaylistProfileEntity,
+    syncState: PlaylistSyncState?,
+    xtreamSyncStage: XtreamSyncStage?,
+    onOpen: () -> Unit,
+    onRefresh: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val syncing = if (profile.sourceType == SourceType.XTREAM.name) {
+        xtreamSyncStage != null && xtreamSyncStage !is XtreamSyncStage.Completed &&
+            xtreamSyncStage !is XtreamSyncStage.Failed
+    } else {
+        syncState is PlaylistSyncState.Connecting ||
+            syncState is PlaylistSyncState.Reading ||
+            syncState is PlaylistSyncState.UpdatingLibrary
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(profile.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        stringResource(
+                            if (profile.sourceType == SourceType.XTREAM.name) {
+                                R.string.source_type_xtream
+                            } else {
+                                R.string.source_type_m3u_short
+                            },
+                        ),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+            Text(
+                pluralStringResource(
+                    if (profile.sourceType == SourceType.XTREAM.name) R.plurals.content_count else R.plurals.channel_count,
+                    profile.channelCount,
+                    profile.channelCount,
+                ),
+            )
+            Text(
+                profile.lastUpdatedAt?.let {
+                    stringResource(R.string.last_updated, formatTurkishDate(it))
+                } ?: stringResource(R.string.never_updated),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (syncing) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.padding(end = 8.dp), strokeWidth = 2.dp)
+                    Text(
+                        if (profile.sourceType == SourceType.XTREAM.name) {
+                            when (xtreamSyncStage) {
+                                XtreamSyncStage.ValidatingAccount -> stringResource(R.string.authenticating_account)
+                                XtreamSyncStage.LoadingCategories -> stringResource(R.string.loading_categories)
+                                is XtreamSyncStage.LoadingLive -> stringResource(R.string.loading_live_tv)
+                                is XtreamSyncStage.LoadingMovies -> stringResource(R.string.loading_movies)
+                                is XtreamSyncStage.LoadingSeries -> stringResource(R.string.loading_series)
+                                XtreamSyncStage.UpdatingLibrary -> stringResource(R.string.library_updating)
+                                else -> stringResource(R.string.connecting_to_server)
+                            }
+                        } else {
+                            syncStageText(requireNotNull(syncState))
+                        },
+                    )
+                }
+            }
+            (syncState as? PlaylistSyncState.Failed)?.let { failed ->
+                Text(
+                    sourceErrorText(failed.failure, failed.httpStatus),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            (xtreamSyncStage as? XtreamSyncStage.Failed)?.let { failed ->
+                Text(
+                    xtreamErrorText(failed.failure),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(onClick = onOpen) {
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = stringResource(R.string.open))
+                }
+                IconButton(onClick = onRefresh, enabled = !syncing) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.refresh))
+                }
+                IconButton(onClick = onEdit, enabled = !syncing) {
+                    Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.edit))
+                }
+                IconButton(onClick = onDelete, enabled = !syncing) {
+                    Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.delete))
+                }
+            }
+        }
+    }
+}
+
+private fun formatTurkishDate(timestamp: Long): String =
+    SimpleDateFormat("d MMM yyyy HH:mm", Locale.forLanguageTag("tr-TR")).format(Date(timestamp))

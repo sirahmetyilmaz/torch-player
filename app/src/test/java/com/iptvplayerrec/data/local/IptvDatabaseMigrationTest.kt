@@ -1,0 +1,89 @@
+package com.iptvplayerrec.data.local
+
+import android.content.Context
+import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class IptvDatabaseMigrationTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val databaseName = "migration-2-3.db"
+
+    @After
+    fun tearDown() {
+        context.deleteDatabase(databaseName)
+    }
+
+    @Test
+    fun `version 2 migrates to 3 without losing M3U library or favorites`() = runBlocking {
+        createVersion2Database()
+
+        val database = Room.databaseBuilder(context, IptvDatabase::class.java, databaseName)
+            .addMigrations(IptvDatabase.MIGRATION_2_3)
+            .allowMainThreadQueries()
+            .build()
+
+        val sqlite = database.openHelper.writableDatabase
+        assertEquals(3, sqlite.version)
+        sqlite.query("SELECT profile_id FROM xtream_accounts LIMIT 1").close()
+
+        val profile = requireNotNull(database.iptvDao().getProfile(1))
+        assertEquals(SourceType.M3U.name, profile.sourceType)
+        assertEquals(1, profile.channelCount)
+
+        sqlite.query("SELECT COUNT(*) FROM channels WHERE profile_id = 1").use { cursor ->
+            cursor.moveToFirst()
+            assertEquals(1, cursor.getInt(0))
+        }
+        sqlite.query("SELECT is_favorite FROM channel_user_states WHERE profile_id = 1").use { cursor ->
+            cursor.moveToFirst()
+            assertEquals(1, cursor.getInt(0))
+        }
+        database.close()
+    }
+
+    private fun createVersion2Database() {
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(databaseName)
+            .callback(
+                object : SupportSQLiteOpenHelper.Callback(2) {
+                    override fun onConfigure(db: SupportSQLiteDatabase) {
+                        db.setForeignKeyConstraintsEnabled(true)
+                    }
+
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL("""CREATE TABLE IF NOT EXISTS playlist_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, source_url TEXT NOT NULL, enabled INTEGER NOT NULL, created_at INTEGER NOT NULL, last_updated_at INTEGER, channel_count INTEGER NOT NULL, active_generation TEXT)""")
+                        db.execSQL("""CREATE TABLE IF NOT EXISTS channels (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, profile_id INTEGER NOT NULL, provider_key TEXT NOT NULL, name TEXT NOT NULL, normalized_name TEXT NOT NULL, stream_url TEXT NOT NULL, group_name TEXT, group_order INTEGER NOT NULL, content_type TEXT NOT NULL, logo_url TEXT, tvg_id TEXT, tvg_name TEXT, channel_number TEXT, catchup_type TEXT, catchup_source TEXT, catchup_days INTEGER, sync_generation TEXT NOT NULL, FOREIGN KEY(profile_id) REFERENCES playlist_profiles(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+                        db.execSQL("""CREATE TABLE IF NOT EXISTS channel_user_states (profile_id INTEGER NOT NULL, provider_key TEXT NOT NULL, is_favorite INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(profile_id, provider_key), FOREIGN KEY(profile_id) REFERENCES playlist_profiles(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+                        db.execSQL("""CREATE TABLE IF NOT EXISTS channel_staging (profile_id INTEGER NOT NULL, sync_generation TEXT NOT NULL, provider_key TEXT NOT NULL, name TEXT NOT NULL, normalized_name TEXT NOT NULL, stream_url TEXT NOT NULL, group_name TEXT, group_order INTEGER NOT NULL, content_type TEXT NOT NULL, logo_url TEXT, tvg_id TEXT, tvg_name TEXT, channel_number TEXT, catchup_type TEXT, catchup_source TEXT, catchup_days INTEGER, PRIMARY KEY(profile_id, sync_generation, provider_key), FOREIGN KEY(profile_id) REFERENCES playlist_profiles(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+                        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_channels_profile_id_provider_key ON channels(profile_id, provider_key)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS index_channels_profile_id_content_type_group_name_normalized_name ON channels(profile_id, content_type, group_name, normalized_name)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS index_channels_profile_id_sync_generation ON channels(profile_id, sync_generation)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS index_channel_user_states_profile_id ON channel_user_states(profile_id)")
+
+                        db.execSQL("""INSERT INTO playlist_profiles (id, name, source_url, enabled, created_at, last_updated_at, channel_count, active_generation) VALUES (1, 'M3U Kaynağı', 'https://example.test/list.m3u', 1, 1, 2, 1, 'generation-1')""")
+                        db.execSQL("""INSERT INTO channels (id, profile_id, provider_key, name, normalized_name, stream_url, group_name, group_order, content_type, sync_generation) VALUES (1, 1, 'provider-key', 'Kanal', 'kanal', 'https://example.test/live.ts', 'Ulusal', 0, 'LIVE', 'generation-1')""")
+                        db.execSQL("""INSERT INTO channel_user_states (profile_id, provider_key, is_favorite, updated_at) VALUES (1, 'provider-key', 1, 3)""")
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                },
+            )
+            .build()
+
+        FrameworkSQLiteOpenHelperFactory().create(configuration).use { helper ->
+            helper.writableDatabase
+        }
+    }
+}

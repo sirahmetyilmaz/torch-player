@@ -1,0 +1,290 @@
+package com.iptvplayerrec.feature.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.iptvplayerrec.R
+import com.iptvplayerrec.data.local.SourceType
+import com.iptvplayerrec.feature.library.CatalogEntryContext
+import com.iptvplayerrec.feature.library.HomeCatalogTarget
+import com.iptvplayerrec.feature.library.homeCatalogContext
+import com.iptvplayerrec.ui.theme.AppDimensions
+import com.iptvplayerrec.ui.theme.AppSpacing
+
+@Composable
+fun HomeScreen(
+    viewModel: HomeViewModel,
+    sourceType: SourceType,
+    onOpenItem: (HomePreviewItem) -> Unit,
+    onShowAll: (CatalogEntryContext) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val live by viewModel.liveItems.collectAsStateWithLifecycle()
+    val favorites by viewModel.favoriteLiveItems.collectAsStateWithLifecycle()
+    val movies by viewModel.movieItems.collectAsStateWithLifecycle()
+    val series by viewModel.seriesItems.collectAsStateWithLifecycle()
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = AppSpacing.section),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.section),
+    ) {
+        item {
+            Column(Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.compact)) {
+                Text(stringResource(R.string.home_welcome), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    stringResource(R.string.home_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (live.isNotEmpty()) {
+            item {
+                LiveSection(
+                    title = stringResource(R.string.live_tv),
+                    items = live,
+                    onShowAll = {
+                        onShowAll(homeCatalogContext(viewModel.profileId, sourceType, HomeCatalogTarget.LIVE))
+                    },
+                    onOpen = onOpenItem,
+                    onFavorite = viewModel::toggleFavorite,
+                )
+            }
+        }
+        if (favorites.isNotEmpty()) {
+            item {
+                LiveSection(
+                    title = stringResource(R.string.favorite_channels),
+                    items = favorites,
+                    onShowAll = {
+                        onShowAll(homeCatalogContext(viewModel.profileId, sourceType, HomeCatalogTarget.FAVORITE_LIVE))
+                    },
+                    onOpen = onOpenItem,
+                    onFavorite = viewModel::toggleFavorite,
+                )
+            }
+        }
+        if (movies.isNotEmpty()) {
+            item {
+                PosterSection(
+                    title = stringResource(
+                        if (sourceType == SourceType.XTREAM) R.string.recent_movies else R.string.movies,
+                    ),
+                    icon = { Icon(Icons.Outlined.Movie, contentDescription = null) },
+                    items = movies,
+                    onShowAll = {
+                        onShowAll(homeCatalogContext(viewModel.profileId, sourceType, HomeCatalogTarget.MOVIES))
+                    },
+                    onOpen = onOpenItem,
+                    onFavorite = viewModel::toggleFavorite,
+                )
+            }
+        }
+        if (series.isNotEmpty()) {
+            item {
+                PosterSection(
+                    title = stringResource(
+                        if (sourceType == SourceType.XTREAM) R.string.recent_series else R.string.series,
+                    ),
+                    icon = { Icon(Icons.Outlined.Tv, contentDescription = null) },
+                    items = series,
+                    onShowAll = {
+                        onShowAll(homeCatalogContext(viewModel.profileId, sourceType, HomeCatalogTarget.SERIES))
+                    },
+                    onOpen = onOpenItem,
+                    onFavorite = viewModel::toggleFavorite,
+                )
+            }
+        }
+        if (live.isEmpty() && movies.isEmpty() && series.isEmpty()) {
+            item {
+                HomeEmptyState(Modifier.fillParentMaxHeight(0.7f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveSection(
+    title: String,
+    items: List<HomePreviewItem>,
+    onShowAll: () -> Unit,
+    onOpen: (HomePreviewItem) -> Unit,
+    onFavorite: (HomePreviewItem) -> Unit,
+) {
+    HomeSectionHeader(title, onShowAll, { Icon(Icons.Outlined.LiveTv, contentDescription = null) })
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = AppSpacing.screen),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.card),
+    ) {
+        items(items, key = { "live-${it.id}" }) { item ->
+            Surface(
+                modifier = Modifier.width(236.dp).clickable { onOpen(item) },
+                shape = RoundedCornerShape(AppDimensions.cardRadius),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+            ) {
+                Row(Modifier.padding(AppSpacing.card), verticalAlignment = Alignment.CenterVertically) {
+                    MediaImage(item.imageUrl, item.name, Modifier.size(AppDimensions.liveLogo), ContentScale.Fit)
+                    Spacer(Modifier.width(AppSpacing.card))
+                    Text(
+                        item.name,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    FavoriteButton(item, onFavorite)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterSection(
+    title: String,
+    icon: @Composable () -> Unit,
+    items: List<HomePreviewItem>,
+    onShowAll: () -> Unit,
+    onOpen: (HomePreviewItem) -> Unit,
+    onFavorite: (HomePreviewItem) -> Unit,
+) {
+    HomeSectionHeader(title, onShowAll, icon)
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = AppSpacing.screen),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.card),
+    ) {
+        items(items, key = { "poster-${it.id}" }) { item ->
+            Column(Modifier.width(AppDimensions.posterWidth).clickable { onOpen(item) }) {
+                Box {
+                    MediaImage(
+                        item.imageUrl,
+                        item.name,
+                        Modifier.fillMaxWidth().aspectRatio(0.68f),
+                        ContentScale.Crop,
+                    )
+                    Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                        FavoriteButton(item, onFavorite)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    item.name,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSectionHeader(title: String, onShowAll: () -> Unit, icon: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon()
+        Spacer(Modifier.width(8.dp))
+        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        TextButton(onClick = onShowAll) { Text(stringResource(R.string.show_all)) }
+    }
+}
+
+@Composable
+private fun FavoriteButton(item: HomePreviewItem, onFavorite: (HomePreviewItem) -> Unit) {
+    IconButton(onClick = { onFavorite(item) }) {
+        Icon(
+            imageVector = if (item.isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = stringResource(
+                if (item.isFavorite) R.string.remove_from_favorites else R.string.add_to_favorites,
+            ),
+            tint = if (item.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun MediaImage(
+    imageUrl: String?,
+    name: String,
+    modifier: Modifier,
+    contentScale: ContentScale,
+) {
+    Box(
+        modifier.clip(RoundedCornerShape(AppDimensions.cardRadius))
+            .background(MaterialTheme.colorScheme.surface),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!imageUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = stringResource(R.string.content_image, name),
+                modifier = Modifier.fillMaxSize(),
+                contentScale = contentScale,
+            )
+        } else {
+            Text(name.take(1).uppercase(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun HomeEmptyState(modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(AppSpacing.screen),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(Icons.Outlined.LiveTv, contentDescription = null, modifier = Modifier.size(48.dp))
+        Spacer(Modifier.height(12.dp))
+        Text(stringResource(R.string.library_not_synced), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(R.string.library_not_synced_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

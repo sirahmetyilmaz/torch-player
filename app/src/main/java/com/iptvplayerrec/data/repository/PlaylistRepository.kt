@@ -1,0 +1,388 @@
+package com.iptvplayerrec.data.repository
+
+import android.util.Log
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
+import androidx.room.withTransaction
+import com.iptvplayerrec.BuildConfig
+import com.iptvplayerrec.data.local.ChannelCategory
+import com.iptvplayerrec.data.local.ChannelEntity
+import com.iptvplayerrec.data.local.ChannelListItem
+import com.iptvplayerrec.data.local.ChannelStagingEntity
+import com.iptvplayerrec.data.local.ChannelUserStateEntity
+import com.iptvplayerrec.data.local.IptvDatabase
+import com.iptvplayerrec.data.local.PlaylistProfileEntity
+import com.iptvplayerrec.data.m3u.ChannelIdentity
+import com.iptvplayerrec.data.m3u.ContentType
+import com.iptvplayerrec.data.m3u.ContentTypeClassifier
+import com.iptvplayerrec.data.m3u.M3uChannelDraft
+import com.iptvplayerrec.data.m3u.M3uStreamParser
+import java.io.IOException
+import java.net.URI
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+class PlaylistRepository(
+    private val database: IptvDatabase,
+    private val httpClient: OkHttpClient,
+    private val parser: M3uStreamParser = M3uStreamParser(),
+    private val batchSize: Int = DEFAULT_BATCH_SIZE,
+) {
+    init {
+        require(batchSize in 100..5_000)
+    }
+
+    private val dao = database.iptvDao()
+    private val profileLocks = ConcurrentHashMap<Long, Mutex>()
+    private val mutableSyncStates = MutableStateFlow<Map<Long, PlaylistSyncState>>(emptyMap())
+    val syncStates = mutableSyncStates.asStateFlow()
+
+    fun observeProfiles(): Flow<List<PlaylistProfileEntity>> = dao.observeProfiles()
+
+    fun observeCategories(profileId: Long, contentType: ContentType): Flow<List<ChannelCategory>> =
+        dao.observeCategories(profileId, contentType.name)
+
+    fun observeChannelCount(
+        profileId: Long,
+        contentType: ContentType,
+        category: String?,
+        favoriteOnly: Boolean = false,
+    ): Flow<Int> = dao.observeChannelCount(profileId, contentType.name, category, favoriteOnly)
+
+    fun observeChannel(channelId: Long): Flow<ChannelEntity?> = dao.observeChannel(channelId)
+
+    fun observeChannelPreview(
+        profileId: Long,
+        contentType: ContentType,
+        favoriteOnly: Boolean = false,
+        limit: Int = HOME_PREVIEW_LIMIT,
+    ): Flow<List<ChannelListItem>> {
+        require(limit in 1..50)
+        return dao.observeChannelPreview(profileId, contentType.name, favoriteOnly, limit)
+    }
+
+    suspend fun getProfile(profileId: Long): PlaylistProfileEntity? = dao.getProfile(profileId)
+
+    fun pagedChannels(
+        profileId: Long,
+        contentType: ContentType,
+        category: String?,
+        search: String,
+        favoriteOnly: Boolean,
+    ): Flow<PagingData<ChannelListItem>> = Pager(
+        config = PagingConfig(pageSize = 60, prefetchDistance = 20, enablePlaceholders = false),
+        pagingSourceFactory = {
+            dao.pagingChannels(
+                profileId = profileId,
+                contentType = contentType.name,
+                category = category,
+                searchLike = search.toSearchLike(),
+                favoriteOnly = favoriteOnly,
+            )
+        },
+    ).flow
+
+    suspend fun addSource(name: String, sourceUrl: String): Long {
+        val normalizedName = name.trim()
+        val unchangedUrl = sourceUrl.trim()
+        if (normalizedName.isBlank()) throw PlaylistSyncException(PlaylistSyncFailure.INVALID_NAME)
+        if (!isHttpUrl(unchangedUrl)) throw PlaylistSyncException(PlaylistSyncFailure.INVALID_URL)
+        return dao.insertProfile(
+            PlaylistProfileEntity(
+                name = normalizedName,
+                sourceUrl = unchangedUrl,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun updateSource(profileId: Long, name: String, sourceUrl: String) {
+        val profile = dao.getProfile(profileId) ?: return
+        val normalizedName = name.trim()
+        val unchangedUrl = sourceUrl.trim()
+        if (normalizedName.isBlank()) throw PlaylistSyncException(PlaylistSyncFailure.INVALID_NAME)
+        if (!isHttpUrl(unchangedUrl)) throw PlaylistSyncException(PlaylistSyncFailure.INVALID_URL)
+        dao.updateProfile(profile.copy(name = normalizedName, sourceUrl = unchangedUrl))
+    }
+
+    suspend fun deleteSource(profileId: Long) {
+        lockFor(profileId).withLock { dao.deleteProfile(profileId) }
+        mutableSyncStates.update { it - profileId }
+    }
+
+    suspend fun refresh(profileId: Long): PlaylistImportResult = lockFor(profileId).withLock {
+        withContext(Dispatchers.IO) { importLocked(profileId) }
+    }
+
+    suspend fun setFavorite(profileId: Long, providerKey: String, favorite: Boolean) {
+        dao.upsertUserState(
+            ChannelUserStateEntity(
+                profileId = profileId,
+                providerKey = providerKey,
+                isFavorite = favorite,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    private suspend fun importLocked(profileId: Long): PlaylistImportResult {
+        val profile = dao.getProfile(profileId)
+            ?: throw PlaylistSyncException(PlaylistSyncFailure.SOURCE_NOT_FOUND)
+        val generation = UUID.randomUUID().toString()
+        setSyncState(profileId, PlaylistSyncState.Connecting)
+        dao.clearStaging(profileId)
+        val connectStarted = System.nanoTime()
+        try {
+            val request = Request.Builder()
+                .url(profile.sourceUrl)
+                .header("User-Agent", PLAYLIST_USER_AGENT)
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                val connectNanos = System.nanoTime() - connectStarted
+                if (!response.isSuccessful) {
+                    throw PlaylistSyncException(
+                        PlaylistSyncFailure.HTTP_STATUS,
+                        httpStatus = response.code,
+                    )
+                }
+                setSyncState(profileId, PlaylistSyncState.Reading(0))
+                val batch = ArrayList<ChannelStagingEntity>(batchSize)
+                val duplicateCounts = HashMap<String, Int>()
+                val groupOrders = LinkedHashMap<String, Int>()
+                var imported = 0
+                var identityNanos = 0L
+                var stagingNanos = 0L
+                val collectDetailedTiming = BuildConfig.DEBUG
+                val readStarted = System.nanoTime()
+                val result = parser.parse(response.body.byteStream()) { draft ->
+                    currentCoroutineContext().ensureActive()
+                    val resolvedStreamUrl = resolveUrl(response.request.url, draft.streamUrl)
+                    val resolvedLogoUrl = draft.logoUrl?.let {
+                        resolveUrl(response.request.url, it)
+                    }
+                    val groupName = draft.groupName?.trim()?.takeIf(String::isNotEmpty)
+                    val groupOrder = groupName?.let {
+                        groupOrders[it] ?: groupOrders.size.also { order -> groupOrders[it] = order }
+                    } ?: Int.MAX_VALUE
+                    val identityStarted = if (collectDetailedTiming) System.nanoTime() else 0L
+                    val baseKey = ChannelIdentity.providerKey(draft, resolvedStreamUrl)
+                    val occurrence = duplicateCounts[baseKey] ?: 0
+                    duplicateCounts[baseKey] = occurrence + 1
+                    val providerKey = if (occurrence == 0) baseKey else "$baseKey-$occurrence"
+                    val contentType = ContentTypeClassifier.classify(
+                        draft.contentTypeHint,
+                        resolvedStreamUrl,
+                    )
+                    batch += draft.toStaging(
+                        profileId = profileId,
+                        generation = generation,
+                        providerKey = providerKey,
+                        streamUrl = resolvedStreamUrl,
+                        logoUrl = resolvedLogoUrl,
+                        groupName = groupName,
+                        groupOrder = groupOrder,
+                        contentType = contentType,
+                    )
+                    if (collectDetailedTiming) identityNanos += System.nanoTime() - identityStarted
+                    imported++
+                    if (batch.size == batchSize) {
+                        val stagingStarted = if (collectDetailedTiming) System.nanoTime() else 0L
+                        dao.insertStaging(batch)
+                        if (collectDetailedTiming) stagingNanos += System.nanoTime() - stagingStarted
+                        batch.clear()
+                        setSyncState(profileId, PlaylistSyncState.Reading(imported))
+                    }
+                }
+                if (batch.isNotEmpty()) {
+                    val stagingStarted = if (collectDetailedTiming) System.nanoTime() else 0L
+                    dao.insertStaging(batch)
+                    if (collectDetailedTiming) stagingNanos += System.nanoTime() - stagingStarted
+                    batch.clear()
+                    setSyncState(profileId, PlaylistSyncState.Reading(imported))
+                }
+                val readParseNanos = System.nanoTime() - readStarted
+                if (imported == 0) throw PlaylistSyncException(PlaylistSyncFailure.EMPTY_PLAYLIST)
+                setSyncState(profileId, PlaylistSyncState.UpdatingLibrary(imported))
+                val finalizeTiming = finalizeImport(profileId, generation, imported)
+                val performance = RefreshPerformance(
+                    connectMs = connectNanos.toMillis(),
+                    readParseMs = readParseNanos.toMillis(),
+                    identityAndMappingMs = identityNanos.toMillis(),
+                    stagingInsertMs = stagingNanos.toMillis(),
+                    activationMs = finalizeTiming.activationNanos.toMillis(),
+                    staleCleanupMs = finalizeTiming.cleanupNanos.toMillis(),
+                    batchSize = batchSize,
+                )
+                if (BuildConfig.DEBUG) {
+                    Log.d(
+                        LOG_TAG,
+                        "Refresh timing: channels=$imported, connectMs=${performance.connectMs}, " +
+                            "readParseMs=${performance.readParseMs}, identityMs=${performance.identityAndMappingMs}, " +
+                            "stagingMs=${performance.stagingInsertMs}, activationMs=${performance.activationMs}, " +
+                            "cleanupMs=${performance.staleCleanupMs}, batchSize=$batchSize",
+                    )
+                }
+                setSyncState(profileId, PlaylistSyncState.Completed(imported, result.malformedEntryCount))
+                return PlaylistImportResult(imported, result.malformedEntryCount, performance)
+            }
+        } catch (error: CancellationException) {
+            setSyncState(profileId, PlaylistSyncState.Idle)
+            throw error
+        } catch (error: PlaylistSyncException) {
+            setSyncState(profileId, PlaylistSyncState.Failed(error.failure, error.httpStatus))
+            throw error
+        } catch (error: IOException) {
+            val wrapped = PlaylistSyncException(PlaylistSyncFailure.NETWORK, cause = error)
+            setSyncState(profileId, PlaylistSyncState.Failed(wrapped.failure))
+            throw wrapped
+        } catch (error: Exception) {
+            val wrapped = PlaylistSyncException(PlaylistSyncFailure.IMPORT, cause = error)
+            setSyncState(profileId, PlaylistSyncState.Failed(wrapped.failure))
+            throw wrapped
+        } finally {
+            withContext(NonCancellable) { dao.clearStaging(profileId) }
+        }
+    }
+
+    private suspend fun finalizeImport(
+        profileId: Long,
+        generation: String,
+        count: Int,
+    ): FinalizeTiming {
+        var activationNanos = 0L
+        var cleanupNanos = 0L
+        database.withTransaction {
+            val activationStarted = System.nanoTime()
+            dao.activateStaging(profileId, generation)
+            activationNanos = System.nanoTime() - activationStarted
+            val cleanupStarted = System.nanoTime()
+            dao.deleteInactiveChannels(profileId, generation)
+            dao.markSyncSuccessful(profileId, generation, count, System.currentTimeMillis())
+            dao.clearStaging(profileId)
+            cleanupNanos = System.nanoTime() - cleanupStarted
+        }
+        return FinalizeTiming(activationNanos, cleanupNanos)
+    }
+
+    private fun setSyncState(profileId: Long, state: PlaylistSyncState) {
+        mutableSyncStates.update { it + (profileId to state) }
+    }
+
+    private fun lockFor(profileId: Long): Mutex = profileLocks.getOrPut(profileId) { Mutex() }
+
+    private fun M3uChannelDraft.toStaging(
+        profileId: Long,
+        generation: String,
+        providerKey: String,
+        streamUrl: String,
+        logoUrl: String?,
+        groupName: String?,
+        groupOrder: Int,
+        contentType: ContentType,
+    ) = ChannelStagingEntity(
+        profileId = profileId,
+        syncGeneration = generation,
+        providerKey = providerKey,
+        name = name.trim(),
+        normalizedName = ChannelIdentity.normalizedSearchName(name),
+        streamUrl = streamUrl.trim(),
+        groupName = groupName,
+        groupOrder = groupOrder,
+        contentType = contentType.name,
+        logoUrl = logoUrl?.trim()?.takeIf(::isHttpUrl),
+        tvgId = tvgId?.trim()?.takeIf(String::isNotEmpty),
+        tvgName = tvgName?.trim()?.takeIf(String::isNotEmpty),
+        channelNumber = channelNumber?.trim()?.takeIf(String::isNotEmpty),
+        catchupType = catchupType?.trim()?.takeIf(String::isNotEmpty),
+        catchupSource = catchupSource?.trim()?.takeIf(String::isNotEmpty),
+        catchupDays = catchupDays,
+    )
+
+    private data class FinalizeTiming(
+        val activationNanos: Long,
+        val cleanupNanos: Long,
+    )
+
+    companion object {
+        const val DEFAULT_BATCH_SIZE = 2_000
+        const val HOME_PREVIEW_LIMIT = 14
+        private const val PLAYLIST_USER_AGENT = "IPTVPlayerRec/0.1"
+        private const val LOG_TAG = "PlaylistRefresh"
+
+        fun isHttpUrl(value: String): Boolean = runCatching {
+            val uri = URI(value)
+            uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank()
+        }.getOrDefault(false)
+    }
+}
+
+sealed interface PlaylistSyncState {
+    data object Idle : PlaylistSyncState
+    data object Connecting : PlaylistSyncState
+    data class Reading(val processedChannels: Int) : PlaylistSyncState
+    data class UpdatingLibrary(val channelCount: Int) : PlaylistSyncState
+    data class Completed(val channelCount: Int, val malformedEntries: Int) : PlaylistSyncState
+    data class Failed(val failure: PlaylistSyncFailure, val httpStatus: Int? = null) : PlaylistSyncState
+}
+
+data class PlaylistImportResult(
+    val channelCount: Int,
+    val malformedEntryCount: Int,
+    val performance: RefreshPerformance,
+)
+
+data class RefreshPerformance(
+    val connectMs: Long,
+    val readParseMs: Long,
+    val identityAndMappingMs: Long,
+    val stagingInsertMs: Long,
+    val activationMs: Long,
+    val staleCleanupMs: Long,
+    val batchSize: Int,
+)
+
+enum class PlaylistSyncFailure {
+    INVALID_NAME,
+    INVALID_URL,
+    SOURCE_NOT_FOUND,
+    HTTP_STATUS,
+    NETWORK,
+    EMPTY_PLAYLIST,
+    IMPORT,
+}
+
+class PlaylistSyncException(
+    val failure: PlaylistSyncFailure,
+    val httpStatus: Int? = null,
+    cause: Throwable? = null,
+) : Exception(failure.name, cause)
+
+private fun String.toSearchLike(): String {
+    val normalized = ChannelIdentity.normalizedSearchName(trim())
+    if (normalized.isBlank()) return ""
+    val escaped = normalized
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    return "%$escaped%"
+}
+
+private fun Long.toMillis(): Long = this / 1_000_000L
+
+private fun resolveUrl(baseUrl: okhttp3.HttpUrl, value: String): String =
+    if (value.indexOf("://") > 0) value else baseUrl.resolve(value)?.toString() ?: value

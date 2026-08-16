@@ -1,0 +1,86 @@
+package com.iptvplayerrec.data.local
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+@Database(
+    entities = [
+        PlaylistProfileEntity::class,
+        ChannelEntity::class,
+        ChannelUserStateEntity::class,
+        ChannelStagingEntity::class,
+        XtreamAccountEntity::class,
+        ContentCategoryEntity::class,
+        XtreamLiveEntity::class,
+        MovieEntity::class,
+        MovieDetailEntity::class,
+        SeriesEntity::class,
+        SeriesDetailCacheEntity::class,
+        SeasonEntity::class,
+        EpisodeEntity::class,
+        ContentUserStateEntity::class,
+    ],
+    version = 3,
+    exportSchema = true,
+)
+abstract class IptvDatabase : RoomDatabase() {
+    abstract fun iptvDao(): IptvDao
+    abstract fun xtreamDao(): XtreamDao
+
+    companion object {
+        fun create(context: Context): IptvDatabase =
+            Room.databaseBuilder(
+                context.applicationContext,
+                IptvDatabase::class.java,
+                "iptv-library.db",
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE channels ADD COLUMN group_order INTEGER NOT NULL DEFAULT 2147483647")
+                db.execSQL("ALTER TABLE channels ADD COLUMN content_type TEXT NOT NULL DEFAULT 'UNKNOWN'")
+                db.execSQL("ALTER TABLE channel_staging ADD COLUMN group_order INTEGER NOT NULL DEFAULT 2147483647")
+                db.execSQL("ALTER TABLE channel_staging ADD COLUMN content_type TEXT NOT NULL DEFAULT 'UNKNOWN'")
+                db.execSQL("DROP INDEX IF EXISTS index_channels_profile_id_group_name_normalized_name")
+                db.execSQL("DROP INDEX IF EXISTS index_channel_staging_profile_id_sync_generation")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_channels_profile_id_content_type_group_name_normalized_name " +
+                        "ON channels(profile_id, content_type, group_name, normalized_name)",
+                )
+            }
+        }
+
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE playlist_profiles ADD COLUMN source_type TEXT NOT NULL DEFAULT 'M3U'")
+                db.execSQL("ALTER TABLE playlist_profiles ADD COLUMN server_url TEXT")
+                db.execSQL("ALTER TABLE playlist_profiles ADD COLUMN username_secret TEXT")
+                db.execSQL("ALTER TABLE playlist_profiles ADD COLUMN password_secret TEXT")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS xtream_accounts (profile_id INTEGER NOT NULL PRIMARY KEY, status TEXT, expires_at INTEGER, created_at INTEGER, active_connections INTEGER, max_connections INTEGER, server_timezone TEXT, allowed_output_formats TEXT, FOREIGN KEY(profile_id) REFERENCES playlist_profiles(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS content_categories (profile_id INTEGER NOT NULL, content_type TEXT NOT NULL, provider_category_id TEXT NOT NULL, name TEXT NOT NULL, sort_order INTEGER NOT NULL, sync_generation TEXT NOT NULL, PRIMARY KEY(profile_id, content_type, provider_category_id), FOREIGN KEY(profile_id) REFERENCES playlist_profiles(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_content_categories_profile_id_content_type_sort_order ON content_categories(profile_id, content_type, sort_order)")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS xtream_live (profile_id INTEGER NOT NULL, provider_stream_id INTEGER NOT NULL, name TEXT NOT NULL, normalized_name TEXT NOT NULL, provider_category_id TEXT, stream_icon TEXT, epg_channel_id TEXT, channel_number INTEGER, added_at INTEGER, tv_archive INTEGER NOT NULL, tv_archive_duration INTEGER, custom_sid TEXT, direct_source TEXT, container_extension TEXT, sync_generation TEXT NOT NULL, PRIMARY KEY(profile_id, provider_stream_id), FOREIGN KEY(profile_id) REFERENCES playlist_profiles(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_xtream_live_profile_id_provider_category_id_normalized_name ON xtream_live(profile_id, provider_category_id, normalized_name)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_xtream_live_profile_id_sync_generation ON xtream_live(profile_id, sync_generation)")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS movies (profile_id INTEGER NOT NULL, provider_stream_id INTEGER NOT NULL, name TEXT NOT NULL, normalized_name TEXT NOT NULL, provider_category_id TEXT, stream_icon TEXT, container_extension TEXT, added_at INTEGER, rating REAL, rating_5_based REAL, direct_source TEXT, sync_generation TEXT NOT NULL, PRIMARY KEY(profile_id, provider_stream_id), FOREIGN KEY(profile_id) REFERENCES playlist_profiles(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_movies_profile_id_provider_category_id_normalized_name ON movies(profile_id, provider_category_id, normalized_name)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_movies_profile_id_sync_generation ON movies(profile_id, sync_generation)")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS movie_details (profile_id INTEGER NOT NULL, provider_stream_id INTEGER NOT NULL, plot TEXT, cast TEXT, director TEXT, genre TEXT, release_date TEXT, duration TEXT, duration_seconds INTEGER, youtube_trailer TEXT, backdrop TEXT, tmdb_id TEXT, fetched_at INTEGER NOT NULL, PRIMARY KEY(profile_id, provider_stream_id), FOREIGN KEY(profile_id, provider_stream_id) REFERENCES movies(profile_id, provider_stream_id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS series (profile_id INTEGER NOT NULL, provider_series_id INTEGER NOT NULL, name TEXT NOT NULL, normalized_name TEXT NOT NULL, provider_category_id TEXT, cover TEXT, plot TEXT, cast TEXT, director TEXT, genre TEXT, release_date TEXT, rating REAL, backdrop TEXT, last_modified INTEGER, tmdb_id TEXT, youtube_trailer TEXT, sync_generation TEXT NOT NULL, PRIMARY KEY(profile_id, provider_series_id), FOREIGN KEY(profile_id) REFERENCES playlist_profiles(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_series_profile_id_provider_category_id_normalized_name ON series(profile_id, provider_category_id, normalized_name)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_series_profile_id_sync_generation ON series(profile_id, sync_generation)")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS series_detail_cache (profile_id INTEGER NOT NULL, provider_series_id INTEGER NOT NULL, fetched_at INTEGER NOT NULL, PRIMARY KEY(profile_id, provider_series_id), FOREIGN KEY(profile_id, provider_series_id) REFERENCES series(profile_id, provider_series_id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS seasons (profile_id INTEGER NOT NULL, provider_series_id INTEGER NOT NULL, season_number INTEGER NOT NULL, name TEXT, episode_count INTEGER NOT NULL, sort_order INTEGER NOT NULL, PRIMARY KEY(profile_id, provider_series_id, season_number), FOREIGN KEY(profile_id, provider_series_id) REFERENCES series(profile_id, provider_series_id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_seasons_profile_id_provider_series_id_sort_order ON seasons(profile_id, provider_series_id, sort_order)")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS episodes (profile_id INTEGER NOT NULL, provider_episode_id INTEGER NOT NULL, provider_series_id INTEGER NOT NULL, season_number INTEGER NOT NULL, episode_number INTEGER, title TEXT NOT NULL, container_extension TEXT, duration TEXT, duration_seconds INTEGER, direct_source TEXT, image TEXT, rating REAL, release_date TEXT, plot TEXT, sort_order INTEGER NOT NULL, PRIMARY KEY(profile_id, provider_episode_id), FOREIGN KEY(profile_id, provider_series_id) REFERENCES series(profile_id, provider_series_id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_episodes_profile_id_provider_series_id_season_number_sort_order ON episodes(profile_id, provider_series_id, season_number, sort_order)")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS content_user_states (profile_id INTEGER NOT NULL, content_type TEXT NOT NULL, provider_content_id INTEGER NOT NULL, is_favorite INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(profile_id, content_type, provider_content_id), FOREIGN KEY(profile_id) REFERENCES playlist_profiles(id) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_content_user_states_profile_id ON content_user_states(profile_id)")
+            }
+        }
+    }
+}

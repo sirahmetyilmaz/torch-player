@@ -1,0 +1,139 @@
+package com.iptvplayerrec.feature.home
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.iptvplayerrec.data.local.ChannelListItem
+import com.iptvplayerrec.data.local.MovieListItem
+import com.iptvplayerrec.data.local.PlaylistProfileEntity
+import com.iptvplayerrec.data.local.SeriesListItem
+import com.iptvplayerrec.data.local.SourceType
+import com.iptvplayerrec.data.local.XtreamLiveListItem
+import com.iptvplayerrec.data.m3u.ContentType
+import com.iptvplayerrec.data.repository.PlaylistRepository
+import com.iptvplayerrec.data.repository.XtreamRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed interface HomePreviewItem {
+    val id: Long
+    val name: String
+    val imageUrl: String?
+    val isFavorite: Boolean
+
+    data class M3u(
+        val value: ChannelListItem,
+        val contentType: ContentType,
+    ) : HomePreviewItem {
+        override val id = value.id
+        override val name = value.name
+        override val imageUrl = value.logoUrl
+        override val isFavorite = value.isFavorite
+    }
+
+    data class Live(val value: XtreamLiveListItem) : HomePreviewItem {
+        override val id = value.providerStreamId
+        override val name = value.name
+        override val imageUrl = value.imageUrl
+        override val isFavorite = value.isFavorite
+    }
+
+    data class Movie(val value: MovieListItem) : HomePreviewItem {
+        override val id = value.providerStreamId
+        override val name = value.name
+        override val imageUrl = value.imageUrl
+        override val isFavorite = value.isFavorite
+    }
+
+    data class Series(val value: SeriesListItem) : HomePreviewItem {
+        override val id = value.providerSeriesId
+        override val name = value.name
+        override val imageUrl = value.imageUrl
+        override val isFavorite = value.isFavorite
+    }
+}
+
+class HomeViewModel(
+    private val playlistRepository: PlaylistRepository,
+    private val xtreamRepository: XtreamRepository,
+    val profileId: Long,
+    private val sourceType: SourceType,
+) : ViewModel() {
+    val profile: StateFlow<PlaylistProfileEntity?> = playlistRepository.observeProfiles()
+        .map { profiles -> profiles.firstOrNull { it.id == profileId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val liveItems = previewFlow(ContentType.LIVE, favorites = false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val favoriteLiveItems = previewFlow(ContentType.LIVE, favorites = true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val movieItems = previewFlow(ContentType.MOVIE, favorites = false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val seriesItems = previewFlow(ContentType.SERIES, favorites = false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun toggleFavorite(item: HomePreviewItem) {
+        viewModelScope.launch {
+            when (item) {
+                is HomePreviewItem.M3u -> playlistRepository.setFavorite(
+                    profileId,
+                    item.value.providerKey,
+                    !item.isFavorite,
+                )
+                is HomePreviewItem.Live -> xtreamRepository.toggleFavorite(
+                    profileId,
+                    ContentType.LIVE,
+                    item.id,
+                    !item.isFavorite,
+                )
+                is HomePreviewItem.Movie -> xtreamRepository.toggleFavorite(
+                    profileId,
+                    ContentType.MOVIE,
+                    item.id,
+                    !item.isFavorite,
+                )
+                is HomePreviewItem.Series -> xtreamRepository.toggleFavorite(
+                    profileId,
+                    ContentType.SERIES,
+                    item.id,
+                    !item.isFavorite,
+                )
+            }
+        }
+    }
+
+    private fun previewFlow(type: ContentType, favorites: Boolean): Flow<List<HomePreviewItem>> =
+        if (sourceType == SourceType.M3U) {
+            playlistRepository.observeChannelPreview(profileId, type, favorites).map { items ->
+                items.map { HomePreviewItem.M3u(it, type) }
+            }
+        } else {
+            when (type) {
+                ContentType.LIVE -> xtreamRepository.observeLivePreview(profileId, favorites).map { items ->
+                    items.map(HomePreviewItem::Live)
+                }
+                ContentType.MOVIE -> xtreamRepository.observeMoviePreview(profileId).map { items ->
+                    items.map(HomePreviewItem::Movie)
+                }
+                ContentType.SERIES -> xtreamRepository.observeSeriesPreview(profileId).map { items ->
+                    items.map(HomePreviewItem::Series)
+                }
+                ContentType.UNKNOWN -> error("UNKNOWN home preview is not supported")
+            }
+        }
+
+    class Factory(
+        private val playlistRepository: PlaylistRepository,
+        private val xtreamRepository: XtreamRepository,
+        private val profileId: Long,
+        private val sourceType: SourceType,
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            HomeViewModel(playlistRepository, xtreamRepository, profileId, sourceType) as T
+    }
+}

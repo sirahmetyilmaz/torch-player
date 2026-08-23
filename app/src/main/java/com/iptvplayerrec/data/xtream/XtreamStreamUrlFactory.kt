@@ -47,7 +47,7 @@ object XtreamStreamUrlFactory {
         .build()
         .toString()
 
-    private fun selectLiveExtension(formats: List<String>): String {
+    fun selectLiveExtension(formats: List<String>): String {
         val normalized = formats.map { extension(it, "") }
         return when {
             "ts" in normalized -> "ts"

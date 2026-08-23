@@ -27,6 +27,8 @@ import com.iptvplayerrec.feature.library.SeriesDetailScreen
 import com.iptvplayerrec.feature.library.SeriesDetailViewModel
 import com.iptvplayerrec.feature.library.XtreamLibraryViewModel
 import com.iptvplayerrec.feature.home.HomeViewModel
+import com.iptvplayerrec.feature.multiview.MultiviewScreen
+import com.iptvplayerrec.feature.multiview.MultiviewViewModel
 import com.iptvplayerrec.feature.player.ChannelPlayerScreen
 import com.iptvplayerrec.feature.player.ChannelPlayerViewModel
 import com.iptvplayerrec.feature.player.XtreamPlaybackTarget
@@ -36,6 +38,8 @@ import com.iptvplayerrec.feature.source.SourceEditorViewModel
 import com.iptvplayerrec.feature.source.SourceManagementScreen
 import com.iptvplayerrec.feature.source.SourceManagementViewModel
 import com.iptvplayerrec.playback.LiveBrowseContext
+import com.iptvplayerrec.playback.LiveSourceType
+import com.iptvplayerrec.playback.MultiviewChannelIdentity
 import com.iptvplayerrec.playback.WatchProgressContentType
 
 @Composable
@@ -250,6 +254,62 @@ fun IptvAppNavigation(
                 supportsPictureInPicture = supportsPictureInPicture,
                 isInPictureInPicture = isInPictureInPicture,
                 onEnterPictureInPicture = onEnterPictureInPicture,
+                onOpenMultiview = { identity ->
+                    navController.navigate(Routes.multiview(identity)) {
+                        popUpTo(entry.destination.id) { inclusive = true }
+                    }
+                },
+            )
+        }
+
+        composable(
+            route = Routes.MULTIVIEW,
+            arguments = listOf(
+                navArgument("profileId") { type = NavType.LongType },
+                navArgument("sourceType") { type = NavType.StringType },
+                navArgument("contentId") { type = NavType.LongType },
+            ),
+        ) { entry ->
+            val arguments = requireNotNull(entry.arguments)
+            val profileId = arguments.getLong("profileId")
+            val sourceType = runCatching {
+                LiveSourceType.valueOf(requireNotNull(arguments.getString("sourceType")))
+            }.getOrNull()
+            val contentId = arguments.getLong("contentId")
+            if (sourceType == null) {
+                LaunchedEffect(Unit) { navController.popBackStack() }
+                return@composable
+            }
+            val identity = MultiviewChannelIdentity(profileId, sourceType, contentId)
+            val multiview: MultiviewViewModel = viewModel(
+                key = "multiview-$profileId-$sourceType-$contentId",
+                factory = MultiviewViewModel.Factory(
+                    container::createDirectPlayerController,
+                    container.playlistRepository,
+                    container.xtreamRepository,
+                    identity,
+                    container.activeProfileStore::activeProfileId,
+                ),
+            )
+            MultiviewScreen(
+                viewModel = multiview,
+                onBack = {
+                    onPlayerExited()
+                    navController.popBackStack()
+                },
+                onFullscreenChange = onFullscreenChange,
+                onOpenFullscreen = { selected ->
+                    val destination = when (selected.sourceType) {
+                        LiveSourceType.M3U -> Routes.player(selected.contentId)
+                        LiveSourceType.XTREAM -> Routes.xtreamLivePlayer(
+                            selected.profileId,
+                            selected.contentId,
+                        )
+                    }
+                    navController.navigate(destination) {
+                        popUpTo(entry.destination.id) { inclusive = true }
+                    }
+                },
             )
         }
 
@@ -320,6 +380,11 @@ fun IptvAppNavigation(
                 supportsPictureInPicture = supportsPictureInPicture,
                 isInPictureInPicture = isInPictureInPicture,
                 onEnterPictureInPicture = onEnterPictureInPicture,
+                onOpenMultiview = { identity ->
+                    navController.navigate(Routes.multiview(identity)) {
+                        popUpTo(entry.destination.id) { inclusive = true }
+                    }
+                },
             )
         }
 
@@ -417,6 +482,7 @@ private object Routes {
     const val LIBRARY = "library/{profileId}"
     const val SOURCE_EDIT = "source/edit/{profileId}"
     const val PLAYER = "player/{channelId}?category={category}&favorites={favorites}"
+    const val MULTIVIEW = "multiview/{profileId}/{sourceType}/{contentId}"
     const val MOVIE_DETAIL = "movie/{profileId}/{streamId}"
     const val SERIES_DETAIL = "series/{profileId}/{seriesId}"
     const val XTREAM_LIVE_PLAYER =
@@ -428,6 +494,8 @@ private object Routes {
     fun sourceEdit(profileId: Long) = "source/edit/$profileId"
     fun player(channelId: Long, context: LiveBrowseContext = LiveBrowseContext()) =
         "player/$channelId" + context.query()
+    fun multiview(identity: MultiviewChannelIdentity) =
+        "multiview/${identity.profileId}/${identity.sourceType.name}/${identity.contentId}"
     fun movieDetail(profileId: Long, streamId: Long) = "movie/$profileId/$streamId"
     fun seriesDetail(profileId: Long, seriesId: Long) = "series/$profileId/$seriesId"
     fun xtreamLivePlayer(

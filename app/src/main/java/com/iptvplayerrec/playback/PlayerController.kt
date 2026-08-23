@@ -8,9 +8,11 @@ interface PlayerController {
     val snapshot: StateFlow<PlaybackSnapshot>
 
     fun play(url: String)
+    fun playLive(request: LivePlaybackRequest) = play(request.url)
     fun togglePlayPause()
     fun seekTo(positionMs: Long)
     fun seekBy(deltaMs: Long)
+    fun goLive()
     fun updatePosition()
     fun setPlaybackSpeed(speed: Float)
     fun beginTemporaryPlaybackSpeed(speed: Float): Boolean
@@ -21,6 +23,21 @@ interface PlayerController {
     fun retry()
     fun recover(positionMs: Long)
     fun pause()
+    fun setAudioActive(active: Boolean) {
+        player.volume = if (active) 1f else 0f
+    }
     fun stop()
     fun release()
+}
+
+data class LivePlaybackRequest(
+    val url: String,
+    val profileId: Long,
+    val channelId: String,
+    val sourceType: LiveSourceType,
+    val declaredMimeType: String? = null,
+    val formatHint: LiveStreamFormat = LiveStreamFormat.UNKNOWN,
+) {
+    override fun toString(): String =
+        "LivePlaybackRequest(profileId=$profileId, channelId=$channelId, sourceType=$sourceType, source=gizlendi)"
 }

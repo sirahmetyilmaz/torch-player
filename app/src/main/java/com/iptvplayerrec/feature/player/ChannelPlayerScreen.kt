@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
@@ -110,6 +111,9 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.common.util.UnstableApi
 import com.iptvplayerrec.R
 import com.iptvplayerrec.playback.GestureDirection
+import com.iptvplayerrec.playback.LiveTimeshiftState
+import com.iptvplayerrec.playback.MultiviewChannelIdentity
+import com.iptvplayerrec.playback.TimeshiftStatus
 import com.iptvplayerrec.data.local.EpgNowNext
 import com.iptvplayerrec.data.epg.EpgPolicy
 import com.iptvplayerrec.feature.epg.formatEpgRange
@@ -127,6 +131,8 @@ import com.iptvplayerrec.playback.PlayerTrackType
 import com.iptvplayerrec.playback.SupportedPlaybackSpeeds
 import com.iptvplayerrec.playback.backDestination
 import com.iptvplayerrec.playback.clampSeekPosition
+import com.iptvplayerrec.playback.clampTimeshiftPosition
+import com.iptvplayerrec.playback.shouldExposeLiveTimeshiftControls
 import com.iptvplayerrec.playback.capabilities
 import com.iptvplayerrec.playback.formatMediaTime
 import com.iptvplayerrec.playback.formatPlaybackSpeed
@@ -152,6 +158,7 @@ fun ChannelPlayerScreen(
     onEnterPictureInPicture: () -> Unit,
     onPreviousEpisode: ((Long) -> Unit)? = null,
     onNextEpisode: ((Long) -> Unit)? = null,
+    onOpenMultiview: ((MultiviewChannelIdentity) -> Unit)? = null,
 ) {
     val title by viewModel.title.collectAsStateWithLifecycle()
     val contentType by viewModel.contentType.collectAsStateWithLifecycle()
@@ -162,6 +169,7 @@ fun ChannelPlayerScreen(
     val resumePrompt by viewModel.resumePrompt.collectAsStateWithLifecycle()
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
     val epgNowNext by viewModel.epgNowNext.collectAsStateWithLifecycle()
+    val multiviewEntry by viewModel.multiviewEntry.collectAsStateWithLifecycle()
     val snapshot by viewModel.controller.snapshot.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
@@ -171,7 +179,11 @@ fun ChannelPlayerScreen(
     val latestPictureInPicture by rememberUpdatedState(isInPictureInPicture)
     val capabilities = contentType.capabilities()
     val isVod = capabilities.showsVodControls
-    val canSeek = isVod && snapshot.isSeekable && snapshot.durationMs != null
+    val timeshift = snapshot.liveTimeshift
+    val canVodSeek = isVod && snapshot.isSeekable && snapshot.durationMs != null
+    val canTimeshiftSeek = shouldExposeLiveTimeshiftControls(contentType, timeshift)
+    val canSeek = canVodSeek || canTimeshiftSeek
+    val seekDurationMs = if (canTimeshiftSeek) timeshift.windowEndMs else snapshot.durationMs
     val isRecovering = recoveryState is PlaybackRecoveryUiState.Reconnecting
 
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
@@ -273,13 +285,13 @@ fun ChannelPlayerScreen(
                         WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
                     ),
                 ),
-                isVod = isVod,
+                seekGesturesEnabled = canSeek,
                 canSeek = canSeek,
                 holdToSpeedEnabled = isVod && canSeek && snapshot.isPlaying &&
                     snapshot.status == PlaybackStatus.PLAYING && activeSheet == null,
                 playerSize = playerSize,
-                currentPositionMs = snapshot.positionMs,
-                durationMs = snapshot.durationMs,
+                currentPositionMs = if (canTimeshiftSeek) timeshift.positionMs else snapshot.positionMs,
+                durationMs = seekDurationMs,
                 audioManager = audioManager,
                 activity = activity,
                 onToggleControls = {
@@ -367,34 +379,49 @@ fun ChannelPlayerScreen(
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
 
-                PlayerCenterControls(
-                    isVod = isVod,
-                    isPlaying = snapshot.isPlaying,
-                    canSeek = canSeek,
-                    onReplay = {
-                        viewModel.onUserSeek()
-                        viewModel.controller.seekBy(-SEEK_INCREMENT_MS)
-                        showFeedback(GestureFeedback.Seek(-SEEK_INCREMENT_MS))
-                        showControls()
-                    },
-                    onPlayPause = {
-                        viewModel.controller.togglePlayPause()
-                        showControls()
-                    },
-                    onForward = {
-                        viewModel.onUserSeek()
-                        viewModel.controller.seekBy(SEEK_INCREMENT_MS)
-                        showFeedback(GestureFeedback.Seek(SEEK_INCREMENT_MS))
-                        showControls()
-                    },
-                    modifier = Modifier.align(Alignment.Center),
-                )
+                if (contentType != PlayerContentType.LIVE || snapshot.status != PlaybackStatus.BUFFERING) {
+                    PlayerCenterControls(
+                        showSeekShortcuts = isVod || canTimeshiftSeek,
+                        isPlaying = snapshot.isPlaying,
+                        canSeek = canSeek,
+                        onReplay = {
+                            viewModel.onUserSeek()
+                            if (canTimeshiftSeek) {
+                                viewModel.controller.seekTo(
+                                    clampTimeshiftPosition(timeshift.positionMs - SEEK_INCREMENT_MS, timeshift),
+                                )
+                            } else {
+                                viewModel.controller.seekBy(-SEEK_INCREMENT_MS)
+                            }
+                            showFeedback(GestureFeedback.Seek(-SEEK_INCREMENT_MS))
+                            showControls()
+                        },
+                        onPlayPause = {
+                            viewModel.controller.togglePlayPause()
+                            showControls()
+                        },
+                        onForward = {
+                            viewModel.onUserSeek()
+                            if (canTimeshiftSeek) {
+                                viewModel.controller.seekTo(
+                                    clampTimeshiftPosition(timeshift.positionMs + SEEK_INCREMENT_MS, timeshift),
+                                )
+                            } else {
+                                viewModel.controller.seekBy(SEEK_INCREMENT_MS)
+                            }
+                            showFeedback(GestureFeedback.Seek(SEEK_INCREMENT_MS))
+                            showControls()
+                        },
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
 
                 PlayerBottomControls(
                     contentType = contentType,
-                    positionMs = scrubPositionMs ?: snapshot.positionMs,
-                    durationMs = snapshot.durationMs,
+                    positionMs = scrubPositionMs ?: if (canTimeshiftSeek) timeshift.positionMs else snapshot.positionMs,
+                    durationMs = seekDurationMs,
                     canSeek = canSeek,
+                    liveTimeshift = timeshift,
                     previousEpisodeId = previousEpisodeId,
                     nextEpisodeId = nextEpisodeId,
                     showLiveBadge = snapshot.status in setOf(
@@ -426,6 +453,11 @@ fun ChannelPlayerScreen(
                     },
                     onPreviousLive = viewModel::previousLiveChannel,
                     onNextLive = viewModel::nextLiveChannel,
+                    onGoLive = {
+                        viewModel.onUserSeek()
+                        viewModel.controller.goLive()
+                        showControls()
+                    },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
@@ -474,6 +506,8 @@ fun ChannelPlayerScreen(
             textOverrideActive = snapshot.textOverrideActive,
             textTracksEnabled = snapshot.textTracksEnabled,
             mediaInfo = snapshot.mediaInfo,
+            multiviewAvailable = contentType == PlayerContentType.LIVE &&
+                multiviewEntry != null && onOpenMultiview != null,
             onDismiss = {
                 activeSheet = null
                 showControls()
@@ -483,6 +517,14 @@ fun ChannelPlayerScreen(
                 activeSheet = null
                 controlsLocked = true
                 controlsVisible = false
+            },
+            onOpenMultiview = {
+                multiviewEntry?.let { entry ->
+                    activeSheet = null
+                    viewModel.controller.stop()
+                    viewModel.controller.release()
+                    onOpenMultiview?.invoke(entry)
+                }
             },
             onSpeed = {
                 viewModel.controller.setPlaybackSpeed(it)
@@ -545,7 +587,7 @@ fun ChannelPlayerScreen(
 @Composable
 private fun PlayerGestureLayer(
     modifier: Modifier,
-    isVod: Boolean,
+    seekGesturesEnabled: Boolean,
     canSeek: Boolean,
     holdToSpeedEnabled: Boolean,
     playerSize: IntSize,
@@ -565,7 +607,7 @@ private fun PlayerGestureLayer(
     val latestDurationMs by rememberUpdatedState(durationMs)
     Box(
         modifier
-            .pointerInput(isVod, canSeek, holdToSpeedEnabled) {
+            .pointerInput(seekGesturesEnabled, canSeek, holdToSpeedEnabled) {
                 detectTapGestures(
                     onPress = {
                         if (!holdToSpeedEnabled) return@detectTapGestures
@@ -587,14 +629,14 @@ private fun PlayerGestureLayer(
                     onLongPress = { },
                     onTap = { onToggleControls() },
                     onDoubleTap = { offset ->
-                        if (!isVod || !canSeek) return@detectTapGestures
+                        if (!seekGesturesEnabled || !canSeek) return@detectTapGestures
                         val delta = if (offset.x < size.width / 2f) -SEEK_INCREMENT_MS else SEEK_INCREMENT_MS
                         onSeek(clampSeekPosition(latestPositionMs + delta, latestDurationMs))
                         onFeedback(GestureFeedback.Seek(delta))
                     },
                 )
             }
-            .pointerInput(isVod, canSeek, playerSize) {
+            .pointerInput(seekGesturesEnabled, canSeek, playerSize) {
                 var startOffset = Offset.Zero
                 var totalDrag = Offset.Zero
                 var direction: GestureDirection? = null
@@ -619,7 +661,9 @@ private fun PlayerGestureLayer(
                             direction = resolveGestureDirection(totalDrag.x, totalDrag.y, threshold)
                         }
                         when (direction) {
-                            GestureDirection.HORIZONTAL -> if (isVod && canSeek && latestDurationMs != null) {
+                            GestureDirection.HORIZONTAL -> if (
+                                seekGesturesEnabled && canSeek && latestDurationMs != null
+                            ) {
                                 change.consume()
                                 val duration = requireNotNull(latestDurationMs)
                                 val delta = (totalDrag.x / playerSize.width.coerceAtLeast(1) * duration * 0.65f).toLong()
@@ -795,7 +839,7 @@ private fun PlayerTopBar(
 
 @Composable
 private fun PlayerCenterControls(
-    isVod: Boolean,
+    showSeekShortcuts: Boolean,
     isPlaying: Boolean,
     canSeek: Boolean,
     onReplay: () -> Unit,
@@ -804,7 +848,7 @@ private fun PlayerCenterControls(
     modifier: Modifier = Modifier,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (isVod && canSeek) {
+        if (showSeekShortcuts && canSeek) {
             IconButton(onClick = onReplay, modifier = Modifier.size(56.dp)) {
                 Icon(Icons.Outlined.Replay10, stringResource(R.string.seek_back_10), tint = Color.White)
             }
@@ -819,7 +863,7 @@ private fun PlayerCenterControls(
                 )
             }
         }
-        if (isVod && canSeek) {
+        if (showSeekShortcuts && canSeek) {
             IconButton(onClick = onForward, modifier = Modifier.size(56.dp)) {
                 Icon(Icons.Outlined.Forward10, stringResource(R.string.seek_forward_10), tint = Color.White)
             }
@@ -833,6 +877,7 @@ private fun PlayerBottomControls(
     positionMs: Long,
     durationMs: Long?,
     canSeek: Boolean,
+    liveTimeshift: LiveTimeshiftState,
     previousEpisodeId: Long?,
     nextEpisodeId: Long?,
     showLiveBadge: Boolean,
@@ -842,6 +887,7 @@ private fun PlayerBottomControls(
     onNextEpisode: () -> Unit,
     onPreviousLive: () -> Unit,
     onNextLive: () -> Unit,
+    onGoLive: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -864,11 +910,23 @@ private fun PlayerBottomControls(
                     )
                 }
                 if (showLiveBadge) {
-                    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.error) {
+                    val atLiveEdge = !liveTimeshift.isSupported || liveTimeshift.isAtLiveEdge
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = if (atLiveEdge) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.18f),
+                    ) {
                         Text(
-                            stringResource(R.string.live_badge),
+                            when {
+                                liveTimeshift.status == TimeshiftStatus.PAUSED &&
+                                    liveTimeshift.isAtLiveEdge -> stringResource(R.string.timeshift_paused)
+                                liveTimeshift.shouldShowGoLive -> stringResource(
+                                    R.string.timeshift_behind_live,
+                                    formatMediaTime(liveTimeshift.behindLiveMs),
+                                )
+                                else -> stringResource(R.string.live_badge)
+                            },
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            color = MaterialTheme.colorScheme.onError,
+                            color = if (atLiveEdge) MaterialTheme.colorScheme.onError else Color.White,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                         )
@@ -882,6 +940,39 @@ private fun PlayerBottomControls(
                         stringResource(R.string.next_channel),
                         tint = Color.White,
                     )
+                }
+            }
+            if (showLiveBadge && liveTimeshift.isSupported && canSeek) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "-${formatMediaTime(liveTimeshift.windowEndMs - liveTimeshift.windowStartMs)}",
+                        color = Color.White.copy(alpha = 0.75f),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Slider(
+                        value = positionMs.coerceIn(
+                            liveTimeshift.windowStartMs,
+                            liveTimeshift.windowEndMs,
+                        ).toFloat(),
+                        onValueChange = { onScrub(it.toLong()) },
+                        onValueChangeFinished = onScrubFinished,
+                        valueRange = liveTimeshift.windowStartMs.toFloat()..
+                            liveTimeshift.windowEndMs.toFloat().coerceAtLeast(
+                                liveTimeshift.windowStartMs.toFloat() + 1f,
+                            ),
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    )
+                    if (liveTimeshift.shouldShowGoLive) {
+                        TextButton(onClick = onGoLive) {
+                            Text(stringResource(R.string.return_to_live), color = Color.White)
+                        }
+                    } else {
+                        Text(
+                            stringResource(R.string.live_badge),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
                 }
             }
             return@Column
@@ -929,9 +1020,11 @@ private fun PlayerOptionsSheet(
     textOverrideActive: Boolean,
     textTracksEnabled: Boolean,
     mediaInfo: PlaybackMediaInfo,
+    multiviewAvailable: Boolean,
     onDismiss: () -> Unit,
     onOpenSheet: (PlayerMenuPage) -> Unit,
     onLock: () -> Unit,
+    onOpenMultiview: () -> Unit,
     onSpeed: (Float) -> Unit,
     onResizeMode: (PlayerResizeMode) -> Unit,
     onSelectTrack: (PlayerTrackType, PlayerTrackOption) -> Unit,
@@ -965,6 +1058,13 @@ private fun PlayerOptionsSheet(
                         item {
                             SheetAction(Icons.Outlined.Speed, stringResource(R.string.playback_speed)) {
                                 onOpenSheet(PlayerMenuPage.SPEED)
+                            }
+                        }
+                    }
+                    if (multiviewAvailable) {
+                        item {
+                            SheetAction(Icons.Outlined.GridView, stringResource(R.string.multiview_title)) {
+                                onOpenMultiview()
                             }
                         }
                     }

@@ -1,0 +1,10 @@
+RecTV, FFmpeg 7.1.5 kaynak kodundan yeniden üretilebilir şekilde derlenen libavutil,
+libavcodec ve libavformat kitaplıklarını kullanır.
+
+Bu POC yapılandırması MPEG-TS girdisini decode veya encode etmeden HLS/MPEG-TS
+çıktısına yeniden paketler. GPL ve nonfree bileşenler etkin değildir.
+
+FFmpeg projesi: https://ffmpeg.org/
+Kaynak sürümü: https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz
+Lisans: GNU Lesser General Public License 2.1 veya sonraki sürüm
+Build bilgisi: docs/native-timeshift-poc.md ve tools/timeshift/

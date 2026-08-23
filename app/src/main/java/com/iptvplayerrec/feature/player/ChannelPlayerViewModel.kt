@@ -9,8 +9,11 @@ import com.iptvplayerrec.data.epg.epgMinuteClock
 import com.iptvplayerrec.data.repository.PlaylistRepository
 import com.iptvplayerrec.playback.PlayerController
 import com.iptvplayerrec.playback.PlayerContentType
+import com.iptvplayerrec.playback.LivePlaybackRequest
+import com.iptvplayerrec.playback.LiveSourceType
 import com.iptvplayerrec.playback.LiveBrowseContext
 import com.iptvplayerrec.playback.LiveChannelDirection
+import com.iptvplayerrec.playback.MultiviewChannelIdentity
 import com.iptvplayerrec.playback.PlaybackRecoveryUiState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +42,7 @@ interface PlayerScreenViewModel {
     val resumePrompt: StateFlow<ResumePlaybackPrompt?>
     val isFavorite: StateFlow<Boolean>
     val epgNowNext: StateFlow<EpgNowNext?>
+    val multiviewEntry: StateFlow<MultiviewChannelIdentity?>
     fun previousLiveChannel()
     fun nextLiveChannel()
     fun onUserSeek()
@@ -88,6 +92,11 @@ class ChannelPlayerViewModel(
     ) { selectedId, nowMs -> selectedId to nowMs }
         .flatMapLatest { (selectedId, nowMs) -> repository.observeChannelEpg(selectedId, nowMs) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    override val multiviewEntry: StateFlow<MultiviewChannelIdentity?> = channel.map { selected ->
+        selected?.takeIf { it.contentType in LIVE_CONTENT_TYPES }?.let {
+            MultiviewChannelIdentity(it.profileId, LiveSourceType.M3U, it.id)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private var channelChangeJob: Job? = null
     private var selectionGeneration = 0L
 
@@ -98,7 +107,7 @@ class ChannelPlayerViewModel(
             if (generation != selectionGeneration) return@launch
             recoveryManager.onMediaChanged()
             recordRecentLiveChannel(selected)
-            controller.play(selected.streamUrl)
+            playChannel(selected)
         }
     }
 
@@ -125,7 +134,7 @@ class ChannelPlayerViewModel(
             currentChannelId.value = adjacent.id
             mutableChannelChange.value = ChannelChangeUiState(adjacent.name, adjacent.logoUrl)
             recordRecentLiveChannel(adjacent)
-            controller.play(adjacent.streamUrl)
+            playChannel(adjacent)
             delay(CHANNEL_CHANGE_FEEDBACK_MS)
             if (generation == selectionGeneration) mutableChannelChange.value = null
         }
@@ -146,6 +155,21 @@ class ChannelPlayerViewModel(
         if (channel.contentType !in LIVE_CONTENT_TYPES) return
         viewModelScope.launch(Dispatchers.IO) {
             repository.recordRecentLiveChannel(channel.profileId, channel.providerKey)
+        }
+    }
+
+    private fun playChannel(channel: ChannelEntity) {
+        if (channel.contentType in LIVE_CONTENT_TYPES) {
+            controller.playLive(
+                LivePlaybackRequest(
+                    url = channel.streamUrl,
+                    profileId = channel.profileId,
+                    channelId = channel.providerKey,
+                    sourceType = LiveSourceType.M3U,
+                ),
+            )
+        } else {
+            controller.play(channel.streamUrl)
         }
     }
 

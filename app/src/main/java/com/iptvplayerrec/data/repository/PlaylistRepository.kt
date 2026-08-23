@@ -76,6 +76,8 @@ class PlaylistRepository(
 
     fun observeChannel(channelId: Long): Flow<ChannelEntity?> = dao.observeChannel(channelId)
 
+    suspend fun getChannel(channelId: Long): ChannelEntity? = dao.getChannel(channelId)
+
     suspend fun adjacentLiveChannel(
         channelId: Long,
         context: LiveBrowseContext,

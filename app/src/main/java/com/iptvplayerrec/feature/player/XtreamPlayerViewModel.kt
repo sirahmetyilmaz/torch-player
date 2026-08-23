@@ -10,8 +10,12 @@ import com.iptvplayerrec.data.epg.epgMinuteClock
 import com.iptvplayerrec.data.m3u.ContentType
 import com.iptvplayerrec.playback.PlayerController
 import com.iptvplayerrec.playback.PlayerContentType
+import com.iptvplayerrec.playback.LivePlaybackRequest
+import com.iptvplayerrec.playback.LiveSourceType
+import com.iptvplayerrec.playback.liveStreamFormatHint
 import com.iptvplayerrec.playback.LiveBrowseContext
 import com.iptvplayerrec.playback.LiveChannelDirection
+import com.iptvplayerrec.playback.MultiviewChannelIdentity
 import com.iptvplayerrec.playback.PlaybackRecoveryUiState
 import com.iptvplayerrec.playback.PlaybackSnapshot
 import com.iptvplayerrec.playback.PlaybackStatus
@@ -79,6 +83,13 @@ class XtreamPlayerViewModel(
     } else {
         MutableStateFlow<EpgNowNext?>(null).asStateFlow()
     }
+    override val multiviewEntry: StateFlow<MultiviewChannelIdentity?> = if (target is XtreamPlaybackTarget.Live) {
+        currentLiveId.map { streamId ->
+            streamId?.let { MultiviewChannelIdentity(target.profileId, LiveSourceType.XTREAM, it) }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    } else {
+        MutableStateFlow<MultiviewChannelIdentity?>(null).asStateFlow()
+    }
     private var channelChangeJob: Job? = null
     private var selectionGeneration = 0L
     private val progressIdentity = target.progressIdentity()
@@ -116,10 +127,17 @@ class XtreamPlayerViewModel(
                         ?.let { WatchProgressPolicy.resumePosition(it.positionMs, it.durationMs) }
                 }
                 if (resumePosition != null) {
-                    pendingPlayback = PendingPlayback(playback.url, resumePosition)
+                    pendingPlayback = PendingPlayback(
+                        playback.url,
+                        resumePosition,
+                        playback.containerExtension,
+                    )
                     mutableResumePrompt.value = ResumePlaybackPrompt(resumePosition)
                 } else {
-                    startPlayback(PendingPlayback(playback.url, 0L), 0L)
+                    startPlayback(
+                        PendingPlayback(playback.url, 0L, playback.containerExtension),
+                        0L,
+                    )
                 }
             }
         }
@@ -176,7 +194,15 @@ class XtreamPlayerViewModel(
             mutableTitle.value = playback.title
             mutableChannelChange.value = ChannelChangeUiState(adjacent.name, adjacent.streamIcon)
             recordRecentLiveChannel(adjacent.providerStreamId)
-            controller.play(playback.url)
+            controller.playLive(
+                LivePlaybackRequest(
+                    url = playback.url,
+                    profileId = liveTarget.profileId,
+                    channelId = adjacent.providerStreamId.toString(),
+                    sourceType = LiveSourceType.XTREAM,
+                    formatHint = liveStreamFormatHint(playback.containerExtension),
+                ),
+            )
             delay(CHANNEL_CHANGE_FEEDBACK_MS)
             if (generation == selectionGeneration) mutableChannelChange.value = null
         }
@@ -212,7 +238,19 @@ class XtreamPlayerViewModel(
         if (target is XtreamPlaybackTarget.Live) {
             recordRecentLiveChannel(currentLiveId.value ?: target.streamId)
         }
-        controller.play(playback.url)
+        if (target is XtreamPlaybackTarget.Live) {
+            controller.playLive(
+                LivePlaybackRequest(
+                    url = playback.url,
+                    profileId = target.profileId,
+                    channelId = (currentLiveId.value ?: target.streamId).toString(),
+                    sourceType = LiveSourceType.XTREAM,
+                    formatHint = liveStreamFormatHint(playback.containerExtension),
+                ),
+            )
+        } else {
+            controller.play(playback.url)
+        }
     }
 
     private fun recordRecentLiveChannel(streamId: Long) {
@@ -321,7 +359,11 @@ private data class ProgressIdentity(
     val contentId: Long,
 )
 
-private data class PendingPlayback(val url: String, val resumePositionMs: Long)
+private data class PendingPlayback(
+    val url: String,
+    val resumePositionMs: Long,
+    val containerExtension: String?,
+)
 
 private data class FavoriteIdentity(val profileId: Long, val type: ContentType, val contentId: Long)
 

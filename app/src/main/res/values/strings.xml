@@ -147,6 +147,10 @@
     <string name="movie_content">Film</string>
     <string name="episode_content">Bölüm</string>
     <string name="live_badge">CANLI</string>
+    <string name="timeshift_paused">DURAKLATILDI</string>
+    <string name="timeshift_behind_live">Canlı yayından %1$s geride</string>
+    <string name="return_to_live">Canlıya Dön</string>
+    <string name="timeshift_unavailable">Bu yayında zaman kaydırma kullanılamıyor.</string>
     <string name="enter_picture_in_picture">PiP moduna geç</string>
     <string name="more_options">Daha fazla seçenek</string>
     <string name="seek_back_10">10 saniye geri</string>
@@ -160,6 +164,15 @@
     <string name="playback_speed">Oynatma hızı</string>
     <string name="temporary_2x_speed">2x hız</string>
     <string name="temporary_2x_badge">2x</string>
+    <string name="multiview_title">Çoklu Görünüm</string>
+    <string name="multiview_two_tiles">2’li</string>
+    <string name="multiview_four_tiles">4’lü</string>
+    <string name="multiview_select_channel">Kanal seç</string>
+    <string name="multiview_choose_channel">Kanal seç</string>
+    <string name="multiview_change_channel">Kanal değiştir</string>
+    <string name="multiview_open_fullscreen">Tam ekranda aç</string>
+    <string name="multiview_active_audio">Ses açık</string>
+    <string name="multiview_channel_error">Bu kanal şu anda açılamıyor.</string>
     <string name="aspect_ratio">Görüntü modu</string>
     <string name="default_track">Varsayılan</string>
     <string name="subtitles_off">Kapalı</string>

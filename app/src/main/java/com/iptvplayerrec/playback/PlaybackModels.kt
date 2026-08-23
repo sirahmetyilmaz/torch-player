@@ -75,5 +75,6 @@ data class PlaybackSnapshot(
     val textOverrideActive: Boolean = false,
     val textTracksEnabled: Boolean = true,
     val mediaInfo: PlaybackMediaInfo = PlaybackMediaInfo(),
+    val liveTimeshift: LiveTimeshiftState = LiveTimeshiftState(),
     val error: PlaybackError? = null,
 )

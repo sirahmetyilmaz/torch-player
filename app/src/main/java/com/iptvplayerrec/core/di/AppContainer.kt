@@ -10,6 +10,7 @@ import com.iptvplayerrec.data.repository.XtreamRepository
 import com.iptvplayerrec.data.xtream.XtreamApiClient
 import com.iptvplayerrec.playback.Media3PlayerController
 import com.iptvplayerrec.playback.PlayerController
+import com.iptvplayerrec.playback.timeshift.LocalTimeshiftSessionManager
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
@@ -18,6 +19,7 @@ interface AppContainer {
     val xtreamRepository: XtreamRepository
     val activeProfileStore: ActiveProfileStore
     fun createPlayerController(): PlayerController
+    fun createDirectPlayerController(): PlayerController
 }
 
 class DefaultAppContainer(
@@ -52,5 +54,14 @@ class DefaultAppContainer(
     }
 
     override fun createPlayerController(): PlayerController =
-        Media3PlayerController(applicationContext)
+        Media3PlayerController(
+            context = applicationContext,
+            localTimeshiftManager = LocalTimeshiftSessionManager(
+                cacheDirectory = applicationContext.cacheDir,
+                httpClient = playlistHttpClient,
+            ),
+        )
+
+    override fun createDirectPlayerController(): PlayerController =
+        Media3PlayerController(context = applicationContext)
 }

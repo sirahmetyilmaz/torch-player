@@ -342,6 +342,8 @@ class XtreamRepository(
     }
 
     fun observeAccount(profileId: Long) = dao.observeAccount(profileId)
+    suspend fun getLiveChannel(profileId: Long, streamId: Long): XtreamLiveEntity? =
+        dao.getLive(profileId, streamId)
     fun observeLiveEpg(profileId: Long, streamId: Long, nowMs: Long): Flow<EpgNowNext?> = flow {
         val epgId = EpgChannelMatcher.xtream(dao.getLive(profileId, streamId)?.epgChannelId)
         if (epgId == null) emit(null)
@@ -503,6 +505,13 @@ class XtreamRepository(
                 requireNotNull(profile.serverUrl), credentials(profile), streamId,
                 account?.allowedOutputFormats?.split(',').orEmpty(), stream.directSource,
             ),
+            containerExtension = stream.containerExtension ?: if (stream.directSource == null) {
+                XtreamStreamUrlFactory.selectLiveExtension(
+                    account?.allowedOutputFormats?.split(',').orEmpty(),
+                )
+            } else {
+                null
+            },
         )
     }
 
@@ -623,7 +632,11 @@ class XtreamRepository(
     }
 }
 
-data class XtreamPlayback(val title: String, val url: String)
+data class XtreamPlayback(
+    val title: String,
+    val url: String,
+    val containerExtension: String? = null,
+)
 
 data class EpisodeNeighbors(val previousEpisodeId: Long?, val nextEpisodeId: Long?)
 data class XtreamSyncResult(val liveCount: Int, val movieCount: Int, val seriesCount: Int)

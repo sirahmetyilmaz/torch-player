@@ -20,6 +20,8 @@ data class PlaylistProfileEntity(
     @ColumnInfo(name = "server_url") val serverUrl: String? = null,
     @ColumnInfo(name = "username_secret") val usernameSecret: String? = null,
     @ColumnInfo(name = "password_secret") val passwordSecret: String? = null,
+    @ColumnInfo(name = "xmltv_url") val xmltvUrl: String? = null,
+    @ColumnInfo(name = "epg_updated_at") val epgUpdatedAt: Long? = null,
 )
 
 enum class SourceType {
@@ -121,6 +123,11 @@ data class ChannelListItem(
     @ColumnInfo(name = "group_name") val groupName: String?,
     @ColumnInfo(name = "logo_url") val logoUrl: String?,
     @ColumnInfo(name = "is_favorite") val isFavorite: Boolean,
+    @ColumnInfo(name = "current_program_title") val currentProgramTitle: String? = null,
+    @ColumnInfo(name = "current_program_start") val currentProgramStart: Long? = null,
+    @ColumnInfo(name = "current_program_end") val currentProgramEnd: Long? = null,
+    @ColumnInfo(name = "next_program_title") val nextProgramTitle: String? = null,
+    @ColumnInfo(name = "next_program_start") val nextProgramStart: Long? = null,
 )
 
 data class ChannelCategory(

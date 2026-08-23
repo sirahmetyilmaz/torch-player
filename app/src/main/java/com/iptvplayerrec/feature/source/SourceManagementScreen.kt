@@ -15,6 +15,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,12 +35,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.collect
 import com.iptvplayerrec.R
 import com.iptvplayerrec.data.local.PlaylistProfileEntity
 import com.iptvplayerrec.data.repository.PlaylistSyncState
@@ -60,7 +64,19 @@ fun SourceManagementScreen(
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val syncStates by viewModel.syncStates.collectAsStateWithLifecycle()
     val xtreamSyncStates by viewModel.xtreamSyncStates.collectAsStateWithLifecycle()
+    val refreshingProfileIds by viewModel.refreshingProfileIds.collectAsStateWithLifecycle()
+    val deletingProfileIds by viewModel.deletingProfileIds.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<PlaylistProfileEntity?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val deleteSuccess = stringResource(R.string.source_deleted)
+    val deleteFailure = stringResource(R.string.source_delete_failed)
+    LaunchedEffect(Unit) {
+        viewModel.events.collect { event ->
+            snackbarHostState.showSnackbar(
+                if (event == SourceManagementEvent.DeleteSucceeded) deleteSuccess else deleteFailure,
+            )
+        }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -77,6 +93,7 @@ fun SourceManagementScreen(
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         if (profiles.isEmpty()) {
             Column(
@@ -112,6 +129,8 @@ fun SourceManagementScreen(
                         profile = profile,
                         syncState = syncStates[profile.id],
                         xtreamSyncStage = xtreamSyncStates[profile.id],
+                        isRefreshing = profile.id in refreshingProfileIds,
+                        isDeleting = profile.id in deletingProfileIds,
                         onOpen = { onOpen(profile.id) },
                         onRefresh = { viewModel.refresh(profile.id) },
                         onEdit = { onEdit(profile.id) },
@@ -144,6 +163,8 @@ private fun SourceCard(
     profile: PlaylistProfileEntity,
     syncState: PlaylistSyncState?,
     xtreamSyncStage: XtreamSyncStage?,
+    isRefreshing: Boolean,
+    isDeleting: Boolean,
     onOpen: () -> Unit,
     onRefresh: () -> Unit,
     onEdit: () -> Unit,
@@ -191,11 +212,13 @@ private fun SourceCard(
                 } ?: stringResource(R.string.never_updated),
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (syncing) {
+    if (syncing || isRefreshing || isDeleting) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.padding(end = 8.dp), strokeWidth = 2.dp)
                     Text(
-                        if (profile.sourceType == SourceType.XTREAM.name) {
+                        if (isDeleting) {
+                            stringResource(R.string.source_deleting)
+                        } else if (profile.sourceType == SourceType.XTREAM.name) {
                             when (xtreamSyncStage) {
                                 XtreamSyncStage.ValidatingAccount -> stringResource(R.string.authenticating_account)
                                 XtreamSyncStage.LoadingCategories -> stringResource(R.string.loading_categories)
@@ -206,7 +229,7 @@ private fun SourceCard(
                                 else -> stringResource(R.string.connecting_to_server)
                             }
                         } else {
-                            syncStageText(requireNotNull(syncState))
+                            syncStageText(syncState ?: PlaylistSyncState.Connecting)
                         },
                     )
                 }
@@ -224,16 +247,16 @@ private fun SourceCard(
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                IconButton(onClick = onOpen) {
+                IconButton(onClick = onOpen, enabled = !isRefreshing && !isDeleting) {
                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = stringResource(R.string.open))
                 }
-                IconButton(onClick = onRefresh, enabled = !syncing) {
+                IconButton(onClick = onRefresh, enabled = !syncing && !isRefreshing && !isDeleting) {
                     Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.refresh))
                 }
-                IconButton(onClick = onEdit, enabled = !syncing) {
+                IconButton(onClick = onEdit, enabled = !syncing && !isRefreshing && !isDeleting) {
                     Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.edit))
                 }
-                IconButton(onClick = onDelete, enabled = !syncing) {
+                IconButton(onClick = onDelete, enabled = !syncing && !isRefreshing && !isDeleting) {
                     Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.delete))
                 }
             }

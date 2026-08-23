@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -59,12 +60,15 @@ import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
@@ -106,6 +110,10 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.common.util.UnstableApi
 import com.iptvplayerrec.R
 import com.iptvplayerrec.playback.GestureDirection
+import com.iptvplayerrec.data.local.EpgNowNext
+import com.iptvplayerrec.data.epg.EpgPolicy
+import com.iptvplayerrec.feature.epg.formatEpgRange
+import com.iptvplayerrec.feature.epg.formatEpgTime
 import com.iptvplayerrec.playback.PlaybackErrorType
 import com.iptvplayerrec.playback.PlaybackMediaInfo
 import com.iptvplayerrec.playback.PlaybackRecoveryUiState
@@ -153,6 +161,7 @@ fun ChannelPlayerScreen(
     val channelChange by viewModel.channelChange.collectAsStateWithLifecycle()
     val resumePrompt by viewModel.resumePrompt.collectAsStateWithLifecycle()
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
+    val epgNowNext by viewModel.epgNowNext.collectAsStateWithLifecycle()
     val snapshot by viewModel.controller.snapshot.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
@@ -337,10 +346,11 @@ fun ChannelPlayerScreen(
                     supportsPictureInPicture = supportsPictureInPicture,
                     playbackSpeed = snapshot.playbackSpeed,
                     isFavorite = isFavorite,
+                    epgNowNext = epgNowNext,
                     onBack = ::handleBack,
                     onPictureInPicture = onEnterPictureInPicture,
-                    onPlaybackSpeed = {
-                        activeSheet = PlayerMenuPage.SPEED
+                    onPlaybackSpeed = { speed ->
+                        viewModel.controller.setPlaybackSpeed(speed)
                         showControls()
                     },
                     onToggleFavorite = viewModel::toggleFavorite,
@@ -652,9 +662,10 @@ private fun PlayerTopBar(
     supportsPictureInPicture: Boolean,
     playbackSpeed: Float,
     isFavorite: Boolean,
+    epgNowNext: EpgNowNext?,
     onBack: () -> Unit,
     onPictureInPicture: () -> Unit,
-    onPlaybackSpeed: () -> Unit,
+    onPlaybackSpeed: (Float) -> Unit,
     onToggleFavorite: () -> Unit,
     onFullscreen: () -> Unit,
     onMore: () -> Unit,
@@ -679,11 +690,50 @@ private fun PlayerTopBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                stringResource(contentType.labelResource()),
-                color = Color.White.copy(alpha = 0.72f),
-                style = MaterialTheme.typography.labelMedium,
-            )
+            if (contentType == PlayerContentType.LIVE && epgNowNext != null) {
+                val programme = requireNotNull(epgNowNext)
+                Text(
+                    listOfNotNull(
+                        programme.currentTitle,
+                        formatEpgRange(programme.currentStart, programme.currentEnd),
+                    ).joinToString(" · "),
+                    color = Color.White.copy(alpha = 0.82f),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                EpgPolicy.progress(
+                    programme.currentStart,
+                    programme.currentEnd,
+                    System.currentTimeMillis(),
+                )?.let { progress ->
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().padding(top = 3.dp).height(2.dp),
+                        color = Color.White,
+                        trackColor = Color.White.copy(alpha = 0.22f),
+                    )
+                }
+                if (programme.nextTitle != null && programme.nextStart != null) {
+                    Text(
+                        stringResource(
+                            R.string.epg_next_program,
+                            programme.nextTitle,
+                            formatEpgTime(programme.nextStart),
+                        ),
+                        color = Color.White.copy(alpha = 0.68f),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                Text(
+                    stringResource(contentType.labelResource()),
+                    color = Color.White.copy(alpha = 0.72f),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
         IconButton(onClick = onToggleFavorite) {
             Icon(
@@ -693,13 +743,30 @@ private fun PlayerTopBar(
             )
         }
         if (contentType != PlayerContentType.LIVE) {
-            TextButton(onClick = onPlaybackSpeed) {
-                Text(
-                    formatPlaybackSpeed(playbackSpeed),
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                )
+            var speedMenuExpanded by remember { mutableStateOf(false) }
+            Box {
+                TextButton(onClick = { speedMenuExpanded = true }) {
+                    Text(
+                        formatPlaybackSpeed(playbackSpeed),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                    )
+                }
+                DropdownMenu(
+                    expanded = speedMenuExpanded,
+                    onDismissRequest = { speedMenuExpanded = false },
+                ) {
+                    SupportedPlaybackSpeeds.forEach { speed ->
+                        DropdownMenuItem(
+                            text = { Text(formatPlaybackSpeed(speed)) },
+                            onClick = {
+                                onPlaybackSpeed(speed)
+                                speedMenuExpanded = false
+                            },
+                        )
+                    }
+                }
             }
         }
         if (supportsPictureInPicture) {

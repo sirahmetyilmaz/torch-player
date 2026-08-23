@@ -10,6 +10,7 @@ import com.iptvplayerrec.data.local.MovieListItem
 import com.iptvplayerrec.data.local.SeriesListItem
 import com.iptvplayerrec.data.local.XtreamCategoryItem
 import com.iptvplayerrec.data.local.XtreamLiveListItem
+import com.iptvplayerrec.data.epg.epgMinuteClock
 import com.iptvplayerrec.data.repository.PlaylistRepository
 import com.iptvplayerrec.data.repository.XtreamRepository
 import com.iptvplayerrec.playback.WatchProgressPolicy
@@ -111,10 +112,12 @@ class XtreamLibraryViewModel(
         selectedSection,
     ) { query, category, favorites, recent, section -> Filter(query, category, favorites, recent, section) }
 
-    val items: Flow<PagingData<XtreamLibraryItem>> = filter.flatMapLatest { filter ->
+    val items: Flow<PagingData<XtreamLibraryItem>> = combine(filter, epgMinuteClock()) { value, nowMs ->
+        value to nowMs
+    }.flatMapLatest { (filter, nowMs) ->
         val source: Flow<PagingData<XtreamLibraryItem>> = when (filter.section) {
             LibrarySection.LIVE -> repository.pagedLive(
-                profileId, filter.category, filter.query, filter.favorites,
+                profileId, filter.category, filter.query, filter.favorites, nowMs,
             ).map { paging -> paging.map { XtreamLibraryItem.Live(it) as XtreamLibraryItem } }
             LibrarySection.MOVIES -> repository.pagedMovies(
                 profileId, filter.category, filter.query, filter.favorites, filter.recent,

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">IPTV Oynatıcı</string>
+    <string name="app_name">RecTV</string>
     <string name="home">Ana Sayfa</string>
     <string name="home_welcome">Bugün ne izlemek istersiniz?</string>
     <string name="home_subtitle">Kütüphanenizdeki canlı yayınlara, filmlere ve dizilere hızlıca ulaşın.</string>
@@ -95,7 +95,13 @@
     <string name="search_movies">Film ara</string>
     <string name="search_series">Dizi ara</string>
     <string name="all_categories">Tüm Kategoriler</string>
+    <string name="all">Tümü</string>
     <string name="category_with_count">%1$s (%2$d)</string>
+    <string name="categories">Kategoriler</string>
+    <string name="select_category">Kategori seç</string>
+    <string name="search_categories">Kategori ara</string>
+    <string name="category_content_count">%1$d içerik</string>
+    <string name="selected">Seçili</string>
     <string name="channel_logo">%1$s kanal logosu</string>
     <string name="no_channels_found">Bu filtrelerle eşleşen kanal bulunamadı.</string>
     <string name="no_favorites">Henüz favori kanalınız yok.</string>
@@ -126,6 +132,12 @@
     <string name="refresh">Yenile</string>
     <string name="refreshing">Yenileniyor</string>
     <string name="source_refreshed">Kaynak yenilendi.</string>
+    <string name="source_adding">Kaynak ekleniyor...</string>
+    <string name="source_added">Kaynak eklendi.</string>
+    <string name="source_saved">Kaynak kaydedildi.</string>
+    <string name="source_deleting">Kaynak siliniyor...</string>
+    <string name="source_deleted">Kaynak silindi.</string>
+    <string name="source_delete_failed">Kaynak silinemedi.</string>
     <string name="retry">Yeniden Dene</string>
     <string name="play">Oynat</string>
     <string name="pause">Duraklat</string>
@@ -160,6 +172,7 @@
     <string name="next_episode">Sonraki Bölüm</string>
     <string name="previous_channel">Önceki kanal</string>
     <string name="next_channel">Sonraki kanal</string>
+    <string name="epg_next_program">Sonraki: %1$s · %2$s</string>
     <string name="changing_channel">Kanal değiştiriliyor</string>
     <string name="switch_to_landscape">Yatay ekrana geç</string>
     <string name="return_to_portrait">Dikey ekrana dön</string>

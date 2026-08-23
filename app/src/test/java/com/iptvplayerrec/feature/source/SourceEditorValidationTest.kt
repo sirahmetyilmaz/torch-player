@@ -1,5 +1,6 @@
 package com.iptvplayerrec.feature.source
 
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -52,5 +53,28 @@ class SourceEditorValidationTest {
     fun `password visibility toggles without changing password value`() {
         assertTrue(toggledPasswordVisibility(false))
         assertFalse(toggledPasswordVisibility(true))
+    }
+
+    @Test
+    fun `password draft stays outside root state until submit`() {
+        val rootState = SourceEditorState(sourceType = com.iptvplayerrec.data.local.SourceType.XTREAM)
+        assertEquals("", rootState.password)
+        assertEquals("secret", prepareSourceSubmit(rootState, "secret").password)
+        assertEquals("", rootState.password)
+    }
+
+    @Test
+    fun `password relocation allows initial focus then blocks value change scroll`() {
+        var locked = false
+        val delegate = object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 32f
+        }
+        val spec = PasswordBringIntoViewSpec(delegate) { locked }
+
+        assertEquals(32f, spec.calculateScrollDistance(10f, 20f, 100f))
+        locked = true
+        assertEquals(0f, spec.calculateScrollDistance(10f, 20f, 100f))
+        locked = false
+        assertEquals(32f, spec.calculateScrollDistance(10f, 20f, 100f))
     }
 }

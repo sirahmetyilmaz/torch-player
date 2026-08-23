@@ -56,7 +56,11 @@ fun IptvAppNavigation(
             }
             LaunchedEffect(profiles) {
                 val loaded = profiles ?: return@LaunchedEffect
-                val destination = loaded.firstOrNull()?.let { Routes.library(it.id) } ?: Routes.SOURCE_ADD
+                val selected = container.activeProfileStore.activeProfileId()
+                    ?.let { selectedId -> loaded.firstOrNull { it.id == selectedId } }
+                    ?: loaded.firstOrNull()
+                selected?.let { container.activeProfileStore.setActiveProfileId(it.id) }
+                val destination = selected?.let { Routes.library(it.id) } ?: Routes.SOURCE_ADD
                 navController.navigate(destination) {
                     popUpTo(Routes.STARTUP) { inclusive = true }
                     launchSingleTop = true
@@ -80,6 +84,7 @@ fun IptvAppNavigation(
                 isEditing = false,
                 onBack = { navController.popBackStack() },
                 onCompleted = { profileId ->
+                    container.activeProfileStore.setActiveProfileId(profileId)
                     navController.navigate(Routes.library(profileId)) {
                         popUpTo(Routes.SOURCE_ADD) { inclusive = true }
                     }
@@ -92,11 +97,21 @@ fun IptvAppNavigation(
             arguments = listOf(navArgument("profileId") { type = NavType.LongType }),
         ) { entry ->
             val profileId = requireNotNull(entry.arguments).getLong("profileId")
-            val profiles by produceState<List<PlaylistProfileEntity>>(emptyList(), profileId) {
+            val profiles by produceState<List<PlaylistProfileEntity>?>(null, profileId) {
                 container.playlistRepository.observeProfiles().collect { value = it }
             }
-            val profile = profiles.firstOrNull { it.id == profileId }
+            val loadedProfiles = profiles ?: run {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                return@composable
+            }
+            val profile = loadedProfiles.firstOrNull { it.id == profileId }
             if (profile == null) {
+                LaunchedEffect(profileId) {
+                    navController.navigate(Routes.STARTUP) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 return@composable
             }
@@ -128,11 +143,12 @@ fun IptvAppNavigation(
             } else null
             LibraryHubScreen(
                 profile = profile,
-                profiles = profiles,
+                profiles = loadedProfiles,
                 homeViewModel = home,
                 channelViewModel = channelLibrary,
                 xtreamViewModel = xtreamLibrary,
                 onProfileSelected = { selectedProfileId ->
+                    container.activeProfileStore.setActiveProfileId(selectedProfileId)
                     navController.navigate(Routes.library(selectedProfileId)) {
                         popUpTo(entry.destination.id) { inclusive = true }
                         launchSingleTop = true
@@ -200,6 +216,7 @@ fun IptvAppNavigation(
                 isEditing = true,
                 onBack = { navController.popBackStack() },
                 onCompleted = {
+                    container.activeProfileStore.setActiveProfileId(it)
                     navController.navigate(Routes.library(it)) {
                         popUpTo(Routes.SOURCES) { inclusive = true }
                     }

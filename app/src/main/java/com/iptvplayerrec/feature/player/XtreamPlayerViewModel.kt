@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.iptvplayerrec.data.repository.XtreamRepository
+import com.iptvplayerrec.data.local.EpgNowNext
+import com.iptvplayerrec.data.epg.epgMinuteClock
 import com.iptvplayerrec.data.m3u.ContentType
 import com.iptvplayerrec.playback.PlayerController
 import com.iptvplayerrec.playback.PlayerContentType
@@ -25,10 +27,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -68,6 +72,13 @@ class XtreamPlayerViewModel(
             .observeFavorite(identity.profileId, identity.type, identity.contentId)
             .map { it?.isFavorite == true }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    override val epgNowNext: StateFlow<EpgNowNext?> = if (target is XtreamPlaybackTarget.Live) {
+        combine(currentLiveId.filterNotNull(), epgMinuteClock()) { streamId, nowMs -> streamId to nowMs }
+            .flatMapLatest { (streamId, nowMs) -> repository.observeLiveEpg(target.profileId, streamId, nowMs) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    } else {
+        MutableStateFlow<EpgNowNext?>(null).asStateFlow()
+    }
     private var channelChangeJob: Job? = null
     private var selectionGeneration = 0L
     private val progressIdentity = target.progressIdentity()

@@ -8,6 +8,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -22,9 +27,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
@@ -44,8 +56,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import android.widget.Toast
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SourceEditorScreen(
     viewModel: SourceEditorViewModel,
@@ -54,34 +67,51 @@ fun SourceEditorScreen(
     onCompleted: (Long) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val completionMessage = stringResource(if (isEditing) R.string.source_saved else R.string.source_added)
+    val passwordDraft = remember(isEditing) { PasswordDraft(state.password) }
+    var passwordRelocationLocked by remember { mutableStateOf(false) }
+    val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
+    val passwordBringIntoViewSpec = remember(defaultBringIntoViewSpec) {
+        PasswordBringIntoViewSpec(
+            delegate = defaultBringIntoViewSpec,
+            isRelocationLocked = { passwordRelocationLocked },
+        )
+    }
     LaunchedEffect(state.completedProfileId) {
         state.completedProfileId?.let {
             viewModel.consumeCompletion()
+            Toast.makeText(
+                context,
+                completionMessage,
+                Toast.LENGTH_SHORT,
+            ).show()
             onCompleted(it)
         }
     }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(if (isEditing) R.string.edit_source else R.string.add_source)) },
-                navigationIcon = {
-                    if (isEditing) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back))
+    CompositionLocalProvider(LocalBringIntoViewSpec provides passwordBringIntoViewSpec) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(stringResource(if (isEditing) R.string.edit_source else R.string.add_source)) },
+                    navigationIcon = {
+                        if (isEditing) {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back))
+                            }
                         }
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(24.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+                    },
+                )
+            },
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(24.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
             Text(
                 text = stringResource(
                     if (state.sourceType == SourceType.XTREAM) R.string.xtream_source_explanation
@@ -141,28 +171,10 @@ fun SourceEditorScreen(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                 )
-                OutlinedTextField(
-                    value = state.password,
-                    onValueChange = viewModel::updatePassword,
-                    label = { Text(stringResource(R.string.password)) },
-                    visualTransformation = if (state.passwordVisible) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = viewModel::togglePasswordVisibility) {
-                            Icon(
-                                imageVector = if (state.passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                contentDescription = stringResource(
-                                    if (state.passwordVisible) R.string.hide_password else R.string.show_password,
-                                ),
-                            )
-                        }
-                    },
+                XtreamPasswordField(
+                    draft = passwordDraft,
                     enabled = !state.isSaving,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
+                    onRelocationLockChanged = { passwordRelocationLocked = it },
                 )
             }
             if (state.isSaving) {
@@ -173,7 +185,9 @@ fun SourceEditorScreen(
                     CircularProgressIndicator()
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        if (state.sourceType == SourceType.XTREAM) {
+                        if (!isEditing) {
+                            stringResource(R.string.source_adding)
+                        } else if (state.sourceType == SourceType.XTREAM) {
                             xtreamStageText(state.xtreamSyncStage)
                         } else {
                             syncStageText(state.syncState)
@@ -181,20 +195,11 @@ fun SourceEditorScreen(
                     )
                 }
             }
-            state.error?.let { failure ->
-                Text(
-                    text = sourceErrorText(failure, state.httpStatus),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            state.xtreamFailure?.let { failure ->
-                Text(xtreamErrorText(failure), color = MaterialTheme.colorScheme.error)
-            }
-            state.xtreamFormError?.let { failure ->
-                Text(xtreamFormErrorText(failure), color = MaterialTheme.colorScheme.error)
-            }
+            state.error?.let { Text(sourceErrorText(it, state.httpStatus), color = MaterialTheme.colorScheme.error) }
+            state.xtreamFailure?.let { Text(xtreamErrorText(it), color = MaterialTheme.colorScheme.error) }
+            state.xtreamFormError?.let { Text(xtreamFormErrorText(it), color = MaterialTheme.colorScheme.error) }
             Button(
-                onClick = viewModel::saveAndRefresh,
+                onClick = { viewModel.saveAndRefresh(passwordDraft.value) },
                 enabled = !state.isSaving && !state.isLoading,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -210,6 +215,66 @@ fun SourceEditorScreen(
             }
         }
     }
+}
+}
+
+private class PasswordDraft(var value: String)
+
+internal class PasswordBringIntoViewSpec(
+    private val delegate: BringIntoViewSpec,
+    private val isRelocationLocked: () -> Boolean,
+) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        if (isRelocationLocked()) {
+            0f
+        } else {
+            delegate.calculateScrollDistance(offset, size, containerSize)
+        }
+}
+
+@Composable
+private fun XtreamPasswordField(
+    draft: PasswordDraft,
+    enabled: Boolean,
+    onRelocationLockChanged: (Boolean) -> Unit,
+) {
+    var value by rememberSaveable { mutableStateOf(draft.value) }
+    var visible by rememberSaveable { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val hiddenTransformation = remember { PasswordVisualTransformation() }
+    LaunchedEffect(focused) {
+        if (focused) {
+            onRelocationLockChanged(false)
+            bringIntoViewRequester.bringIntoView()
+            onRelocationLockChanged(true)
+        } else {
+            onRelocationLockChanged(false)
+        }
+    }
+    OutlinedTextField(
+        value = value,
+        onValueChange = {
+            value = it
+            draft.value = it
+        },
+        label = { Text(stringResource(R.string.password)) },
+        visualTransformation = if (visible) VisualTransformation.None else hiddenTransformation,
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }) {
+                Icon(
+                    imageVector = if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    contentDescription = stringResource(if (visible) R.string.hide_password else R.string.show_password),
+                )
+            }
+        },
+        enabled = enabled,
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester)
+            .onFocusChanged { focused = it.isFocused },
+        singleLine = true,
+    )
 }
 
 @Composable

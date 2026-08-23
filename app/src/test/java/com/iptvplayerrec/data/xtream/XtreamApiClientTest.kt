@@ -51,6 +51,21 @@ class XtreamApiClientTest {
     }
 
     @Test
+    fun `XMLTV is consumed as stream from standard endpoint`() = runBlocking {
+        server.enqueue(MockResponse().setBody("<tv><channel id=\"one\"/></tv>"))
+        var received = ""
+
+        client.withXmltvStream(server.url("/panel/").toString(), credentials) { input ->
+            received = input.bufferedReader().readText()
+        }
+        val request = server.takeRequest()
+
+        assertEquals("/panel/xmltv.php", request.requestUrl?.encodedPath)
+        assertEquals("<tv><channel id=\"one\"/></tv>", received)
+        assertEquals(server.port, request.requestUrl?.port)
+    }
+
+    @Test
     fun `stream URL factory encodes credentials and preserves explicit scheme port and path`() {
         val url = XtreamStreamUrlFactory.movie(
             "http://192.0.2.1:8080/panel/",

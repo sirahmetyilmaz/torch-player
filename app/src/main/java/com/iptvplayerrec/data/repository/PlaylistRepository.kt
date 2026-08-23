@@ -13,6 +13,10 @@ import com.iptvplayerrec.data.local.ChannelStagingEntity
 import com.iptvplayerrec.data.local.ChannelUserStateEntity
 import com.iptvplayerrec.data.local.IptvDatabase
 import com.iptvplayerrec.data.local.PlaylistProfileEntity
+import com.iptvplayerrec.data.epg.EpgCacheWriter
+import com.iptvplayerrec.data.epg.EpgPolicy
+import com.iptvplayerrec.data.epg.EpgChannelMatcher
+import com.iptvplayerrec.data.local.EpgNowNext
 import com.iptvplayerrec.data.m3u.ChannelIdentity
 import com.iptvplayerrec.data.m3u.ContentType
 import com.iptvplayerrec.data.m3u.ContentTypeClassifier
@@ -30,6 +34,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -50,6 +56,7 @@ class PlaylistRepository(
     }
 
     private val dao = database.iptvDao()
+    private val epgWriter = EpgCacheWriter(database)
     private val profileLocks = ConcurrentHashMap<Long, Mutex>()
     private val mutableSyncStates = MutableStateFlow<Map<Long, PlaylistSyncState>>(emptyMap())
     val syncStates = mutableSyncStates.asStateFlow()
@@ -113,6 +120,13 @@ class PlaylistRepository(
 
     fun observeChannelFavorite(channelId: Long): Flow<Boolean> = dao.observeChannelFavorite(channelId)
 
+    fun observeChannelEpg(channelId: Long, nowMs: Long): Flow<EpgNowNext?> = flow {
+        val channel = dao.getChannel(channelId)
+        val epgId = EpgChannelMatcher.m3u(channel?.tvgId)
+        if (channel == null || epgId == null) emit(null)
+        else emitAll(database.epgDao().observeNowNext(channel.profileId, epgId, nowMs))
+    }
+
     suspend fun getProfile(profileId: Long): PlaylistProfileEntity? = dao.getProfile(profileId)
 
     fun pagedChannels(
@@ -121,6 +135,7 @@ class PlaylistRepository(
         category: String?,
         search: String,
         favoriteOnly: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
     ): Flow<PagingData<ChannelListItem>> = Pager(
         config = PagingConfig(pageSize = 60, prefetchDistance = 20, enablePlaceholders = false),
         pagingSourceFactory = {
@@ -130,6 +145,7 @@ class PlaylistRepository(
                 category = category,
                 searchLike = search.toSearchLike(),
                 favoriteOnly = favoriteOnly,
+                nowMs = nowMs,
             )
         },
     ).flow
@@ -163,7 +179,27 @@ class PlaylistRepository(
     }
 
     suspend fun refresh(profileId: Long): PlaylistImportResult = lockFor(profileId).withLock {
-        withContext(Dispatchers.IO) { importLocked(profileId) }
+        withContext(Dispatchers.IO) {
+            val result = importLocked(profileId)
+            runCatching { refreshEpg(profileId, force = true) }
+            result
+        }
+    }
+
+    suspend fun refreshEpg(
+        profileId: Long,
+        force: Boolean = false,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean = withContext(Dispatchers.IO) {
+        val profile = dao.getProfile(profileId) ?: return@withContext false
+        if (!EpgPolicy.shouldRefresh(profile.epgUpdatedAt, nowMs, force)) return@withContext false
+        val xmltvUrl = profile.xmltvUrl?.trim()?.takeIf(::isHttpUrl) ?: return@withContext false
+        val request = Request.Builder().url(xmltvUrl).header("User-Agent", PLAYLIST_USER_AGENT).build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("EPG HTTP ${response.code}")
+            epgWriter.refresh(profileId, response.body.byteStream(), nowMs)
+        }
+        true
     }
 
     suspend fun setFavorite(profileId: Long, providerKey: String, favorite: Boolean) {
@@ -256,6 +292,10 @@ class PlaylistRepository(
                 if (imported == 0) throw PlaylistSyncException(PlaylistSyncFailure.EMPTY_PLAYLIST)
                 setSyncState(profileId, PlaylistSyncState.UpdatingLibrary(imported))
                 val finalizeTiming = finalizeImport(profileId, generation, imported)
+                result.xmltvUrl
+                    ?.let { resolveUrl(response.request.url, it) }
+                    ?.takeIf(::isHttpUrl)
+                    ?.let { dao.updateXmltvUrl(profileId, it) }
                 val performance = RefreshPerformance(
                     connectMs = connectNanos.toMillis(),
                     readParseMs = readParseNanos.toMillis(),

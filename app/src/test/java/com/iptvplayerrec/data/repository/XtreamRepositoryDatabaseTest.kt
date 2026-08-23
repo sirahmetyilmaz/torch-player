@@ -32,6 +32,7 @@ import com.iptvplayerrec.playback.WatchProgressContentType
 import com.iptvplayerrec.feature.home.HomeLanguagePolicy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import java.io.ByteArrayInputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,6 +96,32 @@ class XtreamRepositoryDatabaseTest {
         repository.toggleFavorite(profileId, ContentType.MOVIE, 20, true)
         repository.refresh(profileId) {}
         assertTrue(loadMovies(profileId, favorites = true).single().isFavorite)
+    }
+
+    @Test
+    fun `Xtream XMLTV maps exact epg channel id in profile scoped paging`() = runBlocking {
+        val now = System.currentTimeMillis()
+        service.xmltv = xmltv(now)
+        val profileId = repository.addSource("EPG", "http://example.test", "user", "pass")
+        repository.refresh(profileId) {}
+
+        val rows = page(database.xtreamDao().pagingLive(profileId, null, "", false, now))
+        assertEquals("Canlı Program", rows.single().currentProgramTitle)
+        assertEquals("Sonraki Program", rows.single().nextProgramTitle)
+        assertTrue(database.iptvDao().getProfile(profileId)?.epgUpdatedAt != null)
+        assertFalse(repository.refreshEpg(profileId, force = false, nowMs = now + 1_000))
+    }
+
+    private fun xmltv(now: Long): String {
+        fun stamp(value: Long) = java.time.Instant.ofEpochMilli(value)
+            .atOffset(java.time.ZoneOffset.UTC)
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss XX"))
+        return """
+            <tv>
+              <programme channel="epg-1" start="${stamp(now - 60_000)}" stop="${stamp(now + 60_000)}"><title>Canlı Program</title></programme>
+              <programme channel="epg-1" start="${stamp(now + 60_000)}" stop="${stamp(now + 120_000)}"><title>Sonraki Program</title></programme>
+            </tv>
+        """.trimIndent()
     }
 
     @Test
@@ -384,6 +411,7 @@ private class FakeXtreamService : XtreamService {
     var failCatalog = false
     var movieDetailCalls = 0
     var seriesInfoCalls = 0
+    var xmltv: String? = null
     val account = XtreamAccount(true, "Active", null, null, 1, 2, "Europe/Istanbul", listOf("ts"))
     var catalog = XtreamCatalog(
         account = account,
@@ -403,6 +431,13 @@ private class FakeXtreamService : XtreamService {
     )
 
     override suspend fun authenticate(serverUrl: String, credentials: XtreamCredentials) = account
+    override suspend fun withXmltvStream(
+        serverUrl: String,
+        credentials: XtreamCredentials,
+        consume: suspend (java.io.InputStream) -> Unit,
+    ) {
+        consume(ByteArrayInputStream(requireNotNull(xmltv).toByteArray()))
+    }
     override suspend fun fetchCatalog(serverUrl: String, credentials: XtreamCredentials, account: XtreamAccount): XtreamCatalog {
         if (failCatalog) throw XtreamApiException(XtreamFailure.UNREACHABLE)
         return catalog

@@ -139,6 +139,42 @@ class PlaylistRepositoryDatabaseTest {
     }
 
     @Test
+    fun `M3U XMLTV refresh uses stored header URL exact tvg id and fresh cache`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val guideUrl = server.url("/guide.xml").toString()
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                #EXTM3U url-tvg="$guideUrl"
+                #EXTINF:-1 tvg-id="stable-epg" group-title="Ulusal",Eşleşen
+                http://stream.example/live/1.ts
+                #EXTINF:-1 group-title="Ulusal",Kimliksiz
+                http://stream.example/live/2.ts
+                """.trimIndent(),
+            ),
+        )
+        server.enqueue(MockResponse().setBody(xmltv(now)))
+        val profileId = repository.addSource("EPG", server.url("/list.m3u").toString())
+
+        repository.refresh(profileId)
+
+        val page = database.iptvDao().pagingChannels(
+            profileId,
+            ContentType.LIVE.name,
+            null,
+            "",
+            false,
+            now,
+        ).load(PagingSource.LoadParams.Refresh(null, 20, false)) as PagingSource.LoadResult.Page<Int, ChannelListItem>
+        assertEquals("Haber", page.data.first { it.name == "Eşleşen" }.currentProgramTitle)
+        assertEquals(null, page.data.first { it.name == "Kimliksiz" }.currentProgramTitle)
+        assertEquals(guideUrl, database.iptvDao().getProfile(profileId)?.xmltvUrl)
+        assertTrue(database.iptvDao().getProfile(profileId)?.epgUpdatedAt != null)
+        assertEquals(false, repository.refreshEpg(profileId, force = false, nowMs = now + 1_000))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
     fun `M3U adjacent live lookup respects category favorites and profile boundaries`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(
@@ -313,6 +349,18 @@ class PlaylistRepositoryDatabaseTest {
         #EXTINF:-1 tvg-id="stale-2" group-title="Spor",Spor Kanalı
         http://stream.example/account/password/2.ts?token=secret
     """.trimIndent()
+
+    private fun xmltv(now: Long): String {
+        fun stamp(value: Long) = java.time.Instant.ofEpochMilli(value)
+            .atOffset(java.time.ZoneOffset.UTC)
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss XX"))
+        return """
+            <tv>
+              <programme channel="stable-epg" start="${stamp(now - 60_000)}" stop="${stamp(now + 60_000)}"><title>Haber</title></programme>
+              <programme channel="stable-epg" start="${stamp(now + 60_000)}" stop="${stamp(now + 120_000)}"><title>Sonraki</title></programme>
+            </tv>
+        """.trimIndent()
+    }
 
     private fun refreshedPlaylist() = """
         #EXTM3U

@@ -17,4 +17,5 @@ data class M3uChannelDraft(
 data class M3uParseResult(
     val channelCount: Int,
     val malformedEntryCount: Int,
+    val xmltvUrl: String? = null,
 )

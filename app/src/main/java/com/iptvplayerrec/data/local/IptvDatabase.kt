@@ -23,13 +23,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SeasonEntity::class,
         EpisodeEntity::class,
         ContentUserStateEntity::class,
+        EpgProgramEntity::class,
+        EpgProgramStagingEntity::class,
     ],
-    version = 5,
+    version = 9,
     exportSchema = true,
 )
 abstract class IptvDatabase : RoomDatabase() {
     abstract fun iptvDao(): IptvDao
     abstract fun xtreamDao(): XtreamDao
+    abstract fun epgDao(): EpgDao
 
     companion object {
         fun create(context: Context): IptvDatabase =
@@ -37,7 +40,7 @@ abstract class IptvDatabase : RoomDatabase() {
                 context.applicationContext,
                 IptvDatabase::class.java,
                 "iptv-library.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -122,6 +125,29 @@ abstract class IptvDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS index_content_user_states_profile_id_content_type_last_watched_at " +
                         "ON content_user_states(profile_id, content_type, last_watched_at)",
                 )
+            }
+        }
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS epg_programs (profile_id INTEGER NOT NULL, channel_id TEXT NOT NULL, start_time INTEGER NOT NULL, end_time INTEGER NOT NULL, title TEXT NOT NULL, subtitle TEXT, description TEXT, category TEXT, episode_num TEXT, PRIMARY KEY(profile_id, channel_id, start_time))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_epg_programs_profile_id_channel_id_start_time_end_time ON epg_programs(profile_id, channel_id, start_time, end_time)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_epg_programs_profile_id_end_time ON epg_programs(profile_id, end_time)")
+            }
+        }
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE playlist_profiles ADD COLUMN xmltv_url TEXT")
+            }
+        }
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS epg_program_staging (profile_id INTEGER NOT NULL, generation TEXT NOT NULL, channel_id TEXT NOT NULL, start_time INTEGER NOT NULL, end_time INTEGER NOT NULL, title TEXT NOT NULL, subtitle TEXT, description TEXT, category TEXT, episode_num TEXT, PRIMARY KEY(profile_id,generation,channel_id,start_time))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_epg_program_staging_profile_id_generation ON epg_program_staging(profile_id,generation)")
+            }
+        }
+        internal val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE playlist_profiles ADD COLUMN epg_updated_at INTEGER")
             }
         }
     }

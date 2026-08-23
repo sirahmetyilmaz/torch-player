@@ -3,6 +3,7 @@ package com.iptvplayerrec.core.di
 import android.content.Context
 import com.iptvplayerrec.core.security.AndroidCredentialCipher
 import com.iptvplayerrec.core.security.CredentialCipher
+import com.iptvplayerrec.core.settings.ActiveProfileStore
 import com.iptvplayerrec.data.local.IptvDatabase
 import com.iptvplayerrec.data.repository.PlaylistRepository
 import com.iptvplayerrec.data.repository.XtreamRepository
@@ -15,12 +16,16 @@ import okhttp3.OkHttpClient
 interface AppContainer {
     val playlistRepository: PlaylistRepository
     val xtreamRepository: XtreamRepository
+    val activeProfileStore: ActiveProfileStore
     fun createPlayerController(): PlayerController
 }
 
 class DefaultAppContainer(
     private val applicationContext: Context,
 ) : AppContainer {
+    override val activeProfileStore: ActiveProfileStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ActiveProfileStore(applicationContext)
+    }
     private val database by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         IptvDatabase.create(applicationContext)
     }

@@ -7,6 +7,7 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.iptvplayerrec.data.local.ChannelCategory
 import com.iptvplayerrec.data.local.ChannelListItem
+import com.iptvplayerrec.data.epg.epgMinuteClock
 import com.iptvplayerrec.data.local.PlaylistProfileEntity
 import com.iptvplayerrec.data.m3u.ContentType
 import com.iptvplayerrec.data.repository.PlaylistRepository
@@ -66,20 +67,25 @@ class ChannelLibraryViewModel(
         repository.observeChannelCount(profileId, section.contentType, category, favorites)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    val channels: Flow<PagingData<ChannelListItem>> = combine(
+    private val filter = combine(
         search.debounce(350).distinctUntilChanged(),
         selectedCategory,
         favoriteOnly,
         selectedSection,
     ) { query, category, favorites, section ->
         ChannelFilter(query, category, favorites, section)
-    }.flatMapLatest { filter ->
+    }
+
+    val channels: Flow<PagingData<ChannelListItem>> = combine(filter, epgMinuteClock()) { value, nowMs ->
+        value to nowMs
+    }.flatMapLatest { (filter, nowMs) ->
         repository.pagedChannels(
             profileId = profileId,
             contentType = filter.section.contentType,
             category = filter.category,
             search = filter.query,
             favoriteOnly = filter.favorites,
+            nowMs = nowMs,
         )
     }.cachedIn(viewModelScope)
 

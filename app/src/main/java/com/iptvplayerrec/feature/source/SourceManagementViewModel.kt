@@ -11,8 +11,13 @@ import com.iptvplayerrec.data.repository.XtreamSyncStage
 import com.iptvplayerrec.data.local.SourceType
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 class SourceManagementViewModel(
     private val repository: PlaylistRepository,
@@ -22,20 +27,49 @@ class SourceManagementViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val syncStates: StateFlow<Map<Long, PlaylistSyncState>> = repository.syncStates
     val xtreamSyncStates: StateFlow<Map<Long, XtreamSyncStage>> = xtreamRepository.syncStates
+    private val refreshTracker = SourceOperationTracker()
+    private val mutableRefreshingProfileIds = MutableStateFlow<Set<Long>>(emptySet())
+    val refreshingProfileIds: StateFlow<Set<Long>> = mutableRefreshingProfileIds.asStateFlow()
+    private val deleteTracker = SourceOperationTracker()
+    private val mutableDeletingProfileIds = MutableStateFlow<Set<Long>>(emptySet())
+    val deletingProfileIds: StateFlow<Set<Long>> = mutableDeletingProfileIds.asStateFlow()
+    private val mutableEvents = MutableSharedFlow<SourceManagementEvent>(extraBufferCapacity = 1)
+    val events = mutableEvents.asSharedFlow()
 
     fun refresh(profileId: Long) {
+        if (profileId in mutableDeletingProfileIds.value) return
+        if (!refreshTracker.start(profileId)) return
+        mutableRefreshingProfileIds.value = refreshTracker.snapshot()
         viewModelScope.launch {
-            val profile = repository.getProfile(profileId) ?: return@launch
-            if (profile.sourceType == SourceType.XTREAM.name) {
-                runCatching { xtreamRepository.refresh(profileId) {} }
-            } else {
-                runCatching { repository.refresh(profileId) }
+            try {
+                val profile = repository.getProfile(profileId) ?: return@launch
+                if (profile.sourceType == SourceType.XTREAM.name) {
+                    runCatching { xtreamRepository.refresh(profileId) {} }
+                } else {
+                    runCatching { repository.refresh(profileId) }
+                }
+            } finally {
+                mutableRefreshingProfileIds.value = refreshTracker.finish(profileId)
             }
         }
     }
 
     fun delete(profileId: Long) {
-        viewModelScope.launch { repository.deleteSource(profileId) }
+        if (profileId in mutableRefreshingProfileIds.value) return
+        if (!deleteTracker.start(profileId)) return
+        mutableDeletingProfileIds.value = deleteTracker.snapshot()
+        viewModelScope.launch {
+            try {
+                repository.deleteSource(profileId)
+                mutableEvents.tryEmit(SourceManagementEvent.DeleteSucceeded)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                mutableEvents.tryEmit(SourceManagementEvent.DeleteFailed)
+            } finally {
+                mutableDeletingProfileIds.value = deleteTracker.finish(profileId)
+            }
+        }
     }
 
     class Factory(
@@ -46,4 +80,9 @@ class SourceManagementViewModel(
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
             SourceManagementViewModel(repository, xtreamRepository) as T
     }
+}
+
+sealed interface SourceManagementEvent {
+    data object DeleteSucceeded : SourceManagementEvent
+    data object DeleteFailed : SourceManagementEvent
 }

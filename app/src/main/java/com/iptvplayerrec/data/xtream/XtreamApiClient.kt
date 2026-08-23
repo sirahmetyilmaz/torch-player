@@ -1,6 +1,7 @@
 package com.iptvplayerrec.data.xtream
 
 import java.io.IOException
+import java.io.InputStream
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -16,12 +17,21 @@ interface XtreamService {
     suspend fun fetchCatalog(serverUrl: String, credentials: XtreamCredentials, account: XtreamAccount): XtreamCatalog
     suspend fun fetchMovieDetail(serverUrl: String, credentials: XtreamCredentials, streamId: Long): XtreamMovieDetail
     suspend fun fetchSeriesInfo(serverUrl: String, credentials: XtreamCredentials, seriesId: Long): XtreamSeriesInfo
+    suspend fun withXmltvStream(serverUrl: String, credentials: XtreamCredentials, consume: suspend (InputStream) -> Unit) { throw UnsupportedOperationException() }
 }
 
 class XtreamApiClient(
     private val httpClient: OkHttpClient,
     private val parser: XtreamJsonParser = XtreamJsonParser(),
 ) : XtreamService {
+    override suspend fun withXmltvStream(serverUrl: String, credentials: XtreamCredentials, consume: suspend (InputStream) -> Unit) = withContext(Dispatchers.IO) {
+        val base = normalizeServerUrl(serverUrl).toHttpUrlOrNull() ?: throw XtreamApiException(XtreamFailure.INVALID_SERVER)
+        val url = base.newBuilder().addPathSegment("xmltv.php").addQueryParameter("username", credentials.username).addQueryParameter("password", credentials.password).build()
+        try { httpClient.newCall(Request.Builder().url(url).header("User-Agent", USER_AGENT).build()).execute().use { response ->
+            if (!response.isSuccessful) throw XtreamApiException(XtreamFailure.UNREACHABLE)
+            consume(requireNotNull(response.body).byteStream())
+        } } catch (e: XtreamApiException) { throw e } catch (e: IOException) { throw XtreamApiException(XtreamFailure.UNREACHABLE, e) }
+    }
     override suspend fun authenticate(serverUrl: String, credentials: XtreamCredentials): XtreamAccount =
         withContext(Dispatchers.IO) {
             val account = parser.parseAccount(execute(serverUrl, credentials, null, null))

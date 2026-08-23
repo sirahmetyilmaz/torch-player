@@ -31,12 +31,18 @@ import com.iptvplayerrec.data.xtream.XtreamFailure
 import com.iptvplayerrec.data.xtream.XtreamSeriesInfo
 import com.iptvplayerrec.data.xtream.XtreamStreamUrlFactory
 import com.iptvplayerrec.data.xtream.XtreamService
+import com.iptvplayerrec.data.epg.EpgCacheWriter
+import com.iptvplayerrec.data.epg.EpgPolicy
+import com.iptvplayerrec.data.epg.EpgChannelMatcher
+import com.iptvplayerrec.data.local.EpgNowNext
 import com.iptvplayerrec.playback.LiveBrowseContext
 import com.iptvplayerrec.playback.LiveChannelDirection
 import com.iptvplayerrec.playback.WatchProgressPolicy
 import com.iptvplayerrec.playback.WatchProgressContentType
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -46,10 +52,24 @@ class XtreamRepository(
     private val apiClient: XtreamService,
     private val credentialCipher: CredentialCipher,
 ) {
+    private val epgWriter = EpgCacheWriter(database)
     private val dao = database.xtreamDao()
     private val profileDao = database.iptvDao()
     private val mutableSyncStates = MutableStateFlow<Map<Long, XtreamSyncStage>>(emptyMap())
     val syncStates = mutableSyncStates.asStateFlow()
+
+    suspend fun refreshEpg(
+        profileId: Long,
+        force: Boolean = false,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val profile = requireXtreamProfile(profileId)
+        if (!EpgPolicy.shouldRefresh(profile.epgUpdatedAt, nowMs, force)) return false
+        apiClient.withXmltvStream(requireNotNull(profile.serverUrl), credentials(profile)) { stream ->
+            epgWriter.refresh(profileId, stream, nowMs)
+        }
+        return true
+    }
 
     suspend fun addSource(name: String, serverUrl: String, username: String, password: String): Long {
         val normalizedName = name.trim()
@@ -107,6 +127,7 @@ class XtreamRepository(
             id
         }
         onStage(XtreamSyncStage.Completed)
+        runCatching { refreshEpg(profileId, force = true) }
         return profileId
     }
 
@@ -165,6 +186,7 @@ class XtreamRepository(
             activateCatalogInTransaction(profileId, catalog)
         }
         onStage(XtreamSyncStage.Completed)
+        runCatching { refreshEpg(profileId, force = true) }
     }
 
     suspend fun refresh(profileId: Long, onStage: (XtreamSyncStage) -> Unit): XtreamSyncResult = try {
@@ -191,6 +213,7 @@ class XtreamRepository(
         val catalog = loadCatalog(requireNotNull(profile.serverUrl), credentials, account, ::stage)
         stage(XtreamSyncStage.UpdatingLibrary)
         activateCatalog(profileId, catalog)
+        runCatching { refreshEpg(profileId, force = true) }
         stage(XtreamSyncStage.Completed)
         return XtreamSyncResult(catalog.liveStreams.size, catalog.movies.size, catalog.series.size)
     }
@@ -266,8 +289,16 @@ class XtreamRepository(
         return catalog
     }
 
-    fun pagedLive(profileId: Long, categoryId: String?, search: String, favorites: Boolean): Flow<PagingData<XtreamLiveListItem>> =
-        Pager(pagingConfig) { dao.pagingLive(profileId, categoryId, search.toSearchLike(), favorites) }.flow
+    fun pagedLive(
+        profileId: Long,
+        categoryId: String?,
+        search: String,
+        favorites: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Flow<PagingData<XtreamLiveListItem>> =
+        Pager(pagingConfig) {
+            dao.pagingLive(profileId, categoryId, search.toSearchLike(), favorites, nowMs)
+        }.flow
 
     fun pagedMovies(
         profileId: Long,
@@ -310,6 +341,11 @@ class XtreamRepository(
     }
 
     fun observeAccount(profileId: Long) = dao.observeAccount(profileId)
+    fun observeLiveEpg(profileId: Long, streamId: Long, nowMs: Long): Flow<EpgNowNext?> = flow {
+        val epgId = EpgChannelMatcher.xtream(dao.getLive(profileId, streamId)?.epgChannelId)
+        if (epgId == null) emit(null)
+        else emitAll(database.epgDao().observeNowNext(profileId, epgId, nowMs))
+    }
     fun observeLivePreview(
         profileId: Long,
         favorites: Boolean = false,

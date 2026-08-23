@@ -10,11 +10,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -25,10 +26,14 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -42,6 +47,9 @@ import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.iptvplayerrec.R
 import com.iptvplayerrec.data.local.ChannelListItem
+import com.iptvplayerrec.data.epg.EpgPolicy
+import com.iptvplayerrec.feature.epg.formatEpgRange
+import com.iptvplayerrec.feature.epg.formatEpgTime
 import com.iptvplayerrec.data.repository.PlaylistSyncState
 import com.iptvplayerrec.feature.source.syncStageText
 import com.iptvplayerrec.ui.theme.AppDimensions
@@ -62,6 +70,7 @@ fun ChannelLibraryScreen(
     val contentCount by viewModel.contentCount.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     val channels = viewModel.channels.collectAsLazyPagingItems()
+    var categorySelectorOpen by rememberSaveable { mutableStateOf(false) }
     val liveContext = if (search.isBlank()) {
         LiveBrowseContext(selectedCategory, favoriteOnly)
     } else {
@@ -80,33 +89,33 @@ fun ChannelLibraryScreen(
                     onValueChange = viewModel::setSearch,
                     modifier = Modifier.padding(horizontal = AppSpacing.screen),
                 )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = AppSpacing.compact),
+                Row(
+                    modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.compact),
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.compact),
                 ) {
-                    item {
-                        FilterChip(
-                            selected = !favoriteOnly && selectedCategory == null,
-                            onClick = viewModel::selectAll,
-                            label = { Text(stringResource(R.string.all_categories)) },
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = favoriteOnly,
-                            onClick = viewModel::selectFavorites,
-                            label = { Text(stringResource(R.string.favorites)) },
-                        )
-                    }
-                    items(categories, key = { it.name }) { category ->
-                        FilterChip(
-                            selected = !favoriteOnly && selectedCategory == category.name,
-                            onClick = { viewModel.selectCategory(category.name) },
-                            label = {
-                                Text(stringResource(R.string.category_with_count, category.name, category.channelCount))
-                            },
-                        )
-                    }
+                    FilterChip(
+                        selected = !favoriteOnly && selectedCategory == null,
+                        onClick = viewModel::selectAll,
+                        label = { Text(stringResource(R.string.all)) },
+                    )
+                    FilterChip(
+                        selected = favoriteOnly,
+                        onClick = viewModel::selectFavorites,
+                        label = { Text(stringResource(R.string.favorites)) },
+                    )
+                    val selectedName = categories.firstOrNull { it.name == selectedCategory }?.name
+                    FilterChip(
+                        selected = selectedName != null,
+                        onClick = { categorySelectorOpen = true },
+                        modifier = Modifier.widthIn(max = 140.dp),
+                        label = {
+                            Text(
+                                selectedName ?: stringResource(R.string.categories),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
                 }
             }
         }
@@ -179,6 +188,17 @@ fun ChannelLibraryScreen(
             }
         }
     }
+    if (categorySelectorOpen) {
+        CategorySelectorSheet(
+            categories = categories.map { CategorySelectorItem(it.name, it.name, it.channelCount) },
+            selectedId = selectedCategory,
+            onSelected = {
+                viewModel.selectCategory(it.id)
+                categorySelectorOpen = false
+            },
+            onDismiss = { categorySelectorOpen = false },
+        )
+    }
 }
 
 @Composable
@@ -240,7 +260,38 @@ private fun M3uLiveRow(item: ChannelListItem, onOpen: () -> Unit, onFavorite: ()
             Spacer(Modifier.width(AppSpacing.card))
             Column(Modifier.weight(1f)) {
                 Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                item.groupName?.takeIf(String::isNotBlank)?.let {
+                val currentTitle = item.currentProgramTitle?.takeIf(String::isNotBlank)
+                if (currentTitle != null) {
+                    val timeRange = formatEpgRange(item.currentProgramStart, item.currentProgramEnd)
+                    Text(
+                        listOfNotNull(currentTitle, timeRange).joinToString(" · "),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    EpgPolicy.progress(
+                        item.currentProgramStart,
+                        item.currentProgramEnd,
+                        System.currentTimeMillis(),
+                    )?.let { progress ->
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp),
+                        )
+                    }
+                    val nextTitle = item.nextProgramTitle?.takeIf(String::isNotBlank)
+                    val nextStart = item.nextProgramStart
+                    if (nextTitle != null && nextStart != null) {
+                        Text(
+                            stringResource(R.string.epg_next_program, nextTitle, formatEpgTime(nextStart)),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else item.groupName?.takeIf(String::isNotBlank)?.let {
                     Text(
                         it,
                         maxLines = 1,

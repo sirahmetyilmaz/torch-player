@@ -121,9 +121,9 @@ class SourceEditorViewModel(
         if (persistedProfileId == null) it.copy(sourceType = value, error = null, xtreamFailure = null) else it
     }
 
-    fun saveAndRefresh() {
+    fun saveAndRefresh(passwordOverride: String? = null) {
         if (mutableState.value.isSaving) return
-        val initial = mutableState.value
+        val initial = prepareSourceSubmit(mutableState.value, passwordOverride)
         if (initial.sourceType == SourceType.XTREAM) {
             val validation = validateXtreamForm(initial, editingProfileId != null)
             if (validation != null) {
@@ -134,6 +134,7 @@ class SourceEditorViewModel(
         viewModelScope.launch {
             mutableState.update {
                 it.copy(
+                    password = initial.password,
                     isSaving = true,
                     importedChannels = 0,
                     error = null,
@@ -227,6 +228,13 @@ internal fun validateXtreamForm(state: SourceEditorState, isEditing: Boolean): X
 }
 
 internal fun toggledPasswordVisibility(current: Boolean): Boolean = !current
+
+internal fun prepareSourceSubmit(state: SourceEditorState, passwordOverride: String?): SourceEditorState =
+    if (state.sourceType == SourceType.XTREAM && passwordOverride != null) {
+        state.copy(password = passwordOverride)
+    } else {
+        state
+    }
 
 private fun XtreamFormError?.clearIf(value: XtreamFormError): XtreamFormError? =
     takeUnless { it == value }

@@ -14,6 +14,7 @@ class M3uStreamParser {
         var count = 0
         var malformed = 0
         var discardNextPayload = false
+        var xmltvUrl: String? = null
 
         BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).use { reader ->
             var firstLine = true
@@ -25,6 +26,10 @@ class M3uStreamParser {
                 }
                 line = line.trim()
                 when {
+                    line.startsWith("#EXTM3U", ignoreCase = true) -> {
+                        Regex("(?:url-tvg|x-tvg-url)\\s*=\\s*\\\"([^\\\"]+)\\\"", RegexOption.IGNORE_CASE)
+                            .find(line)?.groupValues?.getOrNull(1)?.trim()?.takeIf(String::isNotEmpty)?.let { xmltvUrl = it }
+                    }
                     line.startsWith("#EXTINF:", ignoreCase = true) -> {
                         pending = parseExtInf(line)
                         if (pending == null) {
@@ -80,7 +85,7 @@ class M3uStreamParser {
             }
         }
         if (pending != null) malformed++
-        return M3uParseResult(count, malformed)
+        return M3uParseResult(count, malformed, xmltvUrl)
     }
 
     private fun parseExtInf(line: String): ExtInf? {

@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.iptvplayerrec.data.local.ChannelEntity
+import com.iptvplayerrec.data.local.EpgNowNext
+import com.iptvplayerrec.data.epg.epgMinuteClock
 import com.iptvplayerrec.data.repository.PlaylistRepository
 import com.iptvplayerrec.playback.PlayerController
 import com.iptvplayerrec.playback.PlayerContentType
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -34,6 +37,7 @@ interface PlayerScreenViewModel {
     val channelChange: StateFlow<ChannelChangeUiState?>
     val resumePrompt: StateFlow<ResumePlaybackPrompt?>
     val isFavorite: StateFlow<Boolean>
+    val epgNowNext: StateFlow<EpgNowNext?>
     fun previousLiveChannel()
     fun nextLiveChannel()
     fun onUserSeek()
@@ -77,6 +81,12 @@ class ChannelPlayerViewModel(
     override val isFavorite: StateFlow<Boolean> = currentChannelId
         .flatMapLatest(repository::observeChannelFavorite)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    override val epgNowNext: StateFlow<EpgNowNext?> = combine(
+        currentChannelId,
+        epgMinuteClock(),
+    ) { selectedId, nowMs -> selectedId to nowMs }
+        .flatMapLatest { (selectedId, nowMs) -> repository.observeChannelEpg(selectedId, nowMs) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private var channelChangeJob: Job? = null
     private var selectionGeneration = 0L
 

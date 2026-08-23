@@ -248,6 +248,11 @@ data class XtreamLiveListItem(
     val name: String,
     @ColumnInfo(name = "stream_icon") val imageUrl: String?,
     @ColumnInfo(name = "is_favorite") val isFavorite: Boolean,
+    @ColumnInfo(name = "current_program_title") val currentProgramTitle: String? = null,
+    @ColumnInfo(name = "current_program_start") val currentProgramStart: Long? = null,
+    @ColumnInfo(name = "current_program_end") val currentProgramEnd: Long? = null,
+    @ColumnInfo(name = "next_program_title") val nextProgramTitle: String? = null,
+    @ColumnInfo(name = "next_program_start") val nextProgramStart: Long? = null,
 )
 
 data class MovieListItem(

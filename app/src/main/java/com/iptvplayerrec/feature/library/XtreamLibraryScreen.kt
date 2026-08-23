@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -33,6 +33,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -44,6 +47,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.iptvplayerrec.R
+import com.iptvplayerrec.data.epg.EpgPolicy
+import com.iptvplayerrec.feature.epg.formatEpgRange
+import com.iptvplayerrec.feature.epg.formatEpgTime
 import com.iptvplayerrec.data.repository.XtreamSyncStage
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
@@ -66,6 +72,7 @@ fun XtreamLibraryScreen(
     val count by viewModel.contentCount.collectAsStateWithLifecycle()
     val syncStage by viewModel.syncStage.collectAsStateWithLifecycle()
     val content = viewModel.items.collectAsLazyPagingItems()
+    var categorySelectorOpen by rememberSaveable { mutableStateOf(false) }
     val liveContext = if (search.isBlank()) LiveBrowseContext(category, favoriteOnly) else LiveBrowseContext()
 
     Column(modifier.fillMaxSize()) {
@@ -80,38 +87,45 @@ fun XtreamLibraryScreen(
                     onValueChange = viewModel::setSearch,
                     modifier = Modifier.padding(horizontal = AppSpacing.screen),
                 )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = AppSpacing.compact),
+                Row(
+                    modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.compact),
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.compact),
                 ) {
-                    item {
-                        FilterChip(
-                            selected = !favoriteOnly && !recentlyAddedOnly && category == null,
-                            onClick = viewModel::selectAll,
-                            label = { Text(stringResource(R.string.all_categories)) },
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = favoriteOnly,
-                            onClick = viewModel::selectFavorites,
-                            label = { Text(stringResource(R.string.favorites)) },
-                        )
-                    }
+                    FilterChip(
+                        selected = !favoriteOnly && !recentlyAddedOnly && category == null,
+                        onClick = viewModel::selectAll,
+                        label = { Text(stringResource(R.string.all)) },
+                    )
+                    FilterChip(
+                        selected = favoriteOnly,
+                        onClick = viewModel::selectFavorites,
+                        label = { Text(stringResource(R.string.favorites)) },
+                    )
                     if (section != LibrarySection.LIVE) {
-                        item {
-                            FilterChip(
-                                selected = recentlyAddedOnly,
-                                onClick = viewModel::selectRecentlyAdded,
-                                label = { Text(stringResource(R.string.recently_added)) },
-                            )
-                        }
-                    }
-                    items(categories, key = { it.providerCategoryId }) { item ->
                         FilterChip(
-                            selected = !favoriteOnly && !recentlyAddedOnly && category == item.providerCategoryId,
-                            onClick = { viewModel.selectCategory(item.providerCategoryId) },
-                            label = { Text(stringResource(R.string.category_with_count, item.name, item.contentCount)) },
+                            selected = recentlyAddedOnly,
+                            onClick = viewModel::selectRecentlyAdded,
+                            label = { Text(stringResource(R.string.recently_added)) },
+                        )
+                    }
+                    if (section == LibrarySection.LIVE) {
+                        CategoryFilterChip(
+                            selectedName = categories.firstOrNull { it.providerCategoryId == category }?.name,
+                            onClick = { categorySelectorOpen = true },
+                        )
+                    }
+                }
+                if (section != LibrarySection.LIVE) {
+                    Row(
+                        modifier = Modifier.padding(
+                            start = AppSpacing.screen,
+                            end = AppSpacing.screen,
+                            bottom = AppSpacing.compact,
+                        ),
+                    ) {
+                        CategoryFilterChip(
+                            selectedName = categories.firstOrNull { it.providerCategoryId == category }?.name,
+                            onClick = { categorySelectorOpen = true },
                         )
                     }
                 }
@@ -201,6 +215,33 @@ fun XtreamLibraryScreen(
             }
         }
     }
+    if (categorySelectorOpen) {
+        CategorySelectorSheet(
+            categories = categories.map { CategorySelectorItem(it.providerCategoryId, it.name, it.contentCount) },
+            selectedId = category,
+            onSelected = {
+                viewModel.selectCategory(it.id)
+                categorySelectorOpen = false
+            },
+            onDismiss = { categorySelectorOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun CategoryFilterChip(selectedName: String?, onClick: () -> Unit) {
+    FilterChip(
+        selected = selectedName != null,
+        onClick = onClick,
+        modifier = Modifier.widthIn(max = 180.dp),
+        label = {
+            Text(
+                selectedName ?: stringResource(R.string.categories),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+    )
 }
 
 @Composable
@@ -237,13 +278,43 @@ private fun XtreamLiveRow(
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             CatalogImage(item.imageUrl, item.name, Modifier.size(AppDimensions.liveLogo), ContentScale.Fit)
             Spacer(Modifier.width(AppSpacing.card))
-            Text(
-                item.name,
-                modifier = Modifier.weight(1f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Column(Modifier.weight(1f)) {
+                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                val currentTitle = item.value.currentProgramTitle?.takeIf(String::isNotBlank)
+                if (currentTitle != null) {
+                    Text(
+                        listOfNotNull(
+                            currentTitle,
+                            formatEpgRange(item.value.currentProgramStart, item.value.currentProgramEnd),
+                        ).joinToString(" · "),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    EpgPolicy.progress(
+                        item.value.currentProgramStart,
+                        item.value.currentProgramEnd,
+                        System.currentTimeMillis(),
+                    )?.let { progress ->
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp),
+                        )
+                    }
+                    val nextTitle = item.value.nextProgramTitle?.takeIf(String::isNotBlank)
+                    val nextStart = item.value.nextProgramStart
+                    if (nextTitle != null && nextStart != null) {
+                        Text(
+                            stringResource(R.string.epg_next_program, nextTitle, formatEpgTime(nextStart)),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
             CatalogFavoriteButton(item.isFavorite, onFavorite)
         }
     }

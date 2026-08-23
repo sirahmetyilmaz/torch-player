@@ -105,11 +105,30 @@ interface XtreamDao {
     @Query(
         """
         SELECT l.provider_stream_id, l.name, l.stream_icon,
-               COALESCE(u.is_favorite, 0) AS is_favorite
+               COALESCE(u.is_favorite, 0) AS is_favorite,
+               cur.title AS current_program_title,
+               cur.start_time AS current_program_start,
+               cur.end_time AS current_program_end,
+               nxt.title AS next_program_title,
+               nxt.start_time AS next_program_start
         FROM xtream_live l
         LEFT JOIN content_user_states u
           ON u.profile_id = l.profile_id AND u.content_type = 'LIVE'
          AND u.provider_content_id = l.provider_stream_id
+        LEFT JOIN epg_programs cur
+          ON cur.profile_id = l.profile_id AND cur.channel_id = l.epg_channel_id
+         AND cur.start_time = (
+             SELECT MAX(cp.start_time) FROM epg_programs cp
+             WHERE cp.profile_id = l.profile_id AND cp.channel_id = l.epg_channel_id
+               AND cp.start_time <= :nowMs AND cp.end_time > :nowMs
+         )
+        LEFT JOIN epg_programs nxt
+          ON nxt.profile_id = l.profile_id AND nxt.channel_id = l.epg_channel_id
+         AND nxt.start_time = (
+             SELECT MIN(np.start_time) FROM epg_programs np
+             WHERE np.profile_id = l.profile_id AND np.channel_id = l.epg_channel_id
+               AND np.start_time >= COALESCE(cur.end_time, :nowMs)
+         )
         WHERE l.profile_id = :profileId
           AND (:categoryId IS NULL OR l.provider_category_id = :categoryId)
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
@@ -122,6 +141,7 @@ interface XtreamDao {
         categoryId: String?,
         searchLike: String,
         favoriteOnly: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
     ): PagingSource<Int, XtreamLiveListItem>
 
     @Query(
@@ -184,7 +204,10 @@ interface XtreamDao {
     @Query(
         """
         SELECT l.provider_stream_id, l.name, l.stream_icon,
-               COALESCE(u.is_favorite, 0) AS is_favorite
+               COALESCE(u.is_favorite, 0) AS is_favorite,
+               NULL AS current_program_title, NULL AS current_program_start,
+               NULL AS current_program_end, NULL AS next_program_title,
+               NULL AS next_program_start
         FROM xtream_live l
         LEFT JOIN content_user_states u
           ON u.profile_id = l.profile_id AND u.content_type = 'LIVE'

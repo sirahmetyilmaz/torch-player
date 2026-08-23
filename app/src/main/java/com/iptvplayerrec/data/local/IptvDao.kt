@@ -25,6 +25,12 @@ interface IptvDao {
     @Update
     suspend fun updateProfile(profile: PlaylistProfileEntity)
 
+    @Query("UPDATE playlist_profiles SET xmltv_url = :xmltvUrl WHERE id = :profileId")
+    suspend fun updateXmltvUrl(profileId: Long, xmltvUrl: String?)
+
+    @Query("UPDATE playlist_profiles SET epg_updated_at = :updatedAt WHERE id = :profileId")
+    suspend fun markEpgUpdated(profileId: Long, updatedAt: Long)
+
     @Query("DELETE FROM playlist_profiles WHERE id = :profileId")
     suspend fun deleteProfile(profileId: Long)
 
@@ -74,10 +80,29 @@ interface IptvDao {
     @Query(
         """
         SELECT c.id, c.provider_key, c.name, c.group_name, c.logo_url,
-               COALESCE(u.is_favorite, 0) AS is_favorite
+               COALESCE(u.is_favorite, 0) AS is_favorite,
+               cur.title AS current_program_title,
+               cur.start_time AS current_program_start,
+               cur.end_time AS current_program_end,
+               nxt.title AS next_program_title,
+               nxt.start_time AS next_program_start
         FROM channels c
         LEFT JOIN channel_user_states u
           ON u.profile_id = c.profile_id AND u.provider_key = c.provider_key
+        LEFT JOIN epg_programs cur
+          ON cur.profile_id = c.profile_id AND cur.channel_id = c.tvg_id
+         AND cur.start_time = (
+             SELECT MAX(cp.start_time) FROM epg_programs cp
+             WHERE cp.profile_id = c.profile_id AND cp.channel_id = c.tvg_id
+               AND cp.start_time <= :nowMs AND cp.end_time > :nowMs
+         )
+        LEFT JOIN epg_programs nxt
+          ON nxt.profile_id = c.profile_id AND nxt.channel_id = c.tvg_id
+         AND nxt.start_time = (
+             SELECT MIN(np.start_time) FROM epg_programs np
+             WHERE np.profile_id = c.profile_id AND np.channel_id = c.tvg_id
+               AND np.start_time >= COALESCE(cur.end_time, :nowMs)
+         )
         WHERE c.profile_id = :profileId
           AND ((:contentType = 'LIVE' AND c.content_type IN ('LIVE', 'UNKNOWN')) OR c.content_type = :contentType)
           AND (:category IS NULL OR c.group_name = :category)
@@ -92,12 +117,16 @@ interface IptvDao {
         category: String?,
         searchLike: String,
         favoriteOnly: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
     ): PagingSource<Int, ChannelListItem>
 
     @Query(
         """
         SELECT c.id, c.provider_key, c.name, c.group_name, c.logo_url,
-               COALESCE(u.is_favorite, 0) AS is_favorite
+               COALESCE(u.is_favorite, 0) AS is_favorite,
+               NULL AS current_program_title, NULL AS current_program_start,
+               NULL AS current_program_end, NULL AS next_program_title,
+               NULL AS next_program_start
         FROM channels c
         LEFT JOIN channel_user_states u
           ON u.profile_id = c.profile_id AND u.provider_key = c.provider_key

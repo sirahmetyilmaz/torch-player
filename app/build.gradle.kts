@@ -20,10 +20,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
 
-        // Phase 6C.1A POC ships the reproducibly built native stack for arm64 first.
-        // Additional ABIs can be added without changing the Kotlin/JNI contract.
+        // Native timeshift is packaged for current 64-bit and older 32-bit ARM devices.
         ndk {
-            abiFilters += "arm64-v8a"
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 

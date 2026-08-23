@@ -7,6 +7,27 @@ source "${script_dir}/ffmpeg-version.env"
 
 : "${ANDROID_NDK_ROOT:?ANDROID_NDK_ROOT, Android NDK r29 dizinini göstermeli}"
 
+case "${ANDROID_ABI}" in
+  arm64-v8a)
+    ffmpeg_arch="aarch64"
+    ffmpeg_cpu="armv8-a"
+    compiler_prefix="aarch64-linux-android"
+    abi_configure_flags=()
+    ;;
+  armeabi-v7a)
+    ffmpeg_arch="arm"
+    ffmpeg_cpu="armv7-a"
+    compiler_prefix="armv7a-linux-androideabi"
+    # Android armeabi-v7a NEON'u zorunlu kılmaz. Eski ARMv7 cihazlarda
+    # illegal-instruction riski oluşturmamak için genel ARMv7 kodu üret.
+    abi_configure_flags=(--disable-neon)
+    ;;
+  *)
+    echo "Desteklenmeyen Android ABI: ${ANDROID_ABI}" >&2
+    exit 1
+    ;;
+esac
+
 deps_root="${repo_root}/build/native-deps"
 downloads_dir="${deps_root}/downloads"
 source_dir="${deps_root}/ffmpeg-${FFMPEG_VERSION}"
@@ -53,11 +74,11 @@ cd "${build_dir}"
 "${source_dir}/configure" \
   --prefix="${install_dir}" \
   --target-os=android \
-  --arch=aarch64 \
-  --cpu=armv8-a \
+  --arch="${ffmpeg_arch}" \
+  --cpu="${ffmpeg_cpu}" \
   --enable-cross-compile \
-  --cc="${toolchain}/bin/aarch64-linux-android${ANDROID_API}-clang.cmd" \
-  --cxx="${toolchain}/bin/aarch64-linux-android${ANDROID_API}-clang++.cmd" \
+  --cc="${toolchain}/bin/${compiler_prefix}${ANDROID_API}-clang.cmd" \
+  --cxx="${toolchain}/bin/${compiler_prefix}${ANDROID_API}-clang++.cmd" \
   --ar="${toolchain}/bin/llvm-ar.exe" \
   --nm="${toolchain}/bin/llvm-nm.exe" \
   --ranlib="${toolchain}/bin/llvm-ranlib.exe" \
@@ -93,7 +114,8 @@ cd "${build_dir}"
   --enable-small \
   --enable-pic \
   --extra-cflags=-fPIC \
-  --extra-ldflags="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+  --extra-ldflags="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
+  "${abi_configure_flags[@]}"
 
 make -j"$(nproc)"
 make install

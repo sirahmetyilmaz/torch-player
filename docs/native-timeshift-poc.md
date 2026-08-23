@@ -24,15 +24,18 @@ FFmpeg'in HLS/MPEG-TS bağımlılık çözümü ayrıca ADTS, LATM ve MOV muxer'
 
 ## Android build
 
-MSYS2 ortamında:
+Host GCC'nin `PATH` içinde bulunduğu MSYS2 MINGW64 ortamında:
 
 ```bash
 export ANDROID_NDK_ROOT=/c/Users/<kullanıcı>/AppData/Local/Android/Sdk/ndk/29.0.14206865
-./tools/timeshift/build_ffmpeg_android.sh
-./tools/timeshift/build_timeshift_android.sh
+ANDROID_ABI=arm64-v8a ./tools/timeshift/build_ffmpeg_android.sh
+ANDROID_ABI=arm64-v8a ./tools/timeshift/build_timeshift_android.sh
+
+ANDROID_ABI=armeabi-v7a ./tools/timeshift/build_ffmpeg_android.sh
+ANDROID_ABI=armeabi-v7a ./tools/timeshift/build_timeshift_android.sh
 ```
 
-İlk POC ABI'si `arm64-v8a`dır. Script ve CMake yapısı başka ABI'ların sonradan ayrı çıktı klasörleriyle eklenmesine uygundur. Native linker bayrakları 16 KB sayfa boyutu uyumluluğunu ister.
+Desteklenen ABI'lar `arm64-v8a` ve `armeabi-v7a`dır. Her ABI ayrı build/install klasöründe üretilir; FFmpeg sürümü ve minimal LGPL bileşen seti aynı kalır. ARMv7 yapısı, NEON'u zorunlu tutmayan geniş uyumluluk ayarı kullanır. Native linker bayrakları 16 KB sayfa boyutu uyumluluğunu ister.
 
 ## Host JNI POC doğrulaması
 

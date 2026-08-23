@@ -7,6 +7,14 @@ source "${script_dir}/ffmpeg-version.env"
 
 : "${ANDROID_NDK_ROOT:?ANDROID_NDK_ROOT, Android NDK r29 dizinini göstermeli}"
 
+case "${ANDROID_ABI}" in
+  arm64-v8a|armeabi-v7a) ;;
+  *)
+    echo "Desteklenmeyen Android ABI: ${ANDROID_ABI}" >&2
+    exit 1
+    ;;
+esac
+
 ffmpeg_root="${repo_root}/build/native-deps/install-android-${ANDROID_ABI}"
 build_dir="${repo_root}/build/native-deps/jni-android-${ANDROID_ABI}"
 output_dir="${repo_root}/app/src/main/jniLibs/${ANDROID_ABI}"

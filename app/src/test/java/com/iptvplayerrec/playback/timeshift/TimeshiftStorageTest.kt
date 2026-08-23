@@ -1,6 +1,8 @@
 package com.iptvplayerrec.playback.timeshift
 
 import java.nio.file.Files
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -121,4 +123,58 @@ class TimeshiftStorageTest {
         assertTrue(active.sessionDirectory.isDirectory)
         assertFalse(stale.sessionDirectory.exists())
     }
+
+    @Test fun `thirty second synthetic live publication advances rolling playlist for receiver polling`() = runBlocking {
+        val root = Files.createTempDirectory("cast-relay-long-publication").toFile()
+        val session = root.resolve("dddddddddddddddddddddddd")
+        val store = RollingTimeshiftStore(
+            sessionDirectory = session,
+            sessionId = session.name,
+            rollingPolicy = RollingBufferPolicy(
+                maxDurationMs = 8_000L,
+                maxBytes = Long.MAX_VALUE,
+                minimumRetainedSegments = 3,
+            ),
+            publicationGraceMs = 0L,
+        )
+        assertTrue(store.prepare())
+        val observedLastIndexes = mutableListOf<Int>()
+
+        repeat(16) { index ->
+            val firstIndex = (index - 3).coerceAtLeast(0)
+            val segmentName = segmentName(index)
+            session.resolve(segmentName).writeBytes(ByteArray(128) { index.toByte() })
+            session.resolve(RollingTimeshiftStore.PLAYLIST_NAME).writeText(
+                buildString {
+                    appendLine("#EXTM3U")
+                    appendLine("#EXT-X-VERSION:6")
+                    appendLine("#EXT-X-TARGETDURATION:2")
+                    appendLine("#EXT-X-MEDIA-SEQUENCE:$firstIndex")
+                    for (playlistIndex in firstIndex..index) {
+                        appendLine("#EXTINF:2.000,")
+                        appendLine(segmentName(playlistIndex))
+                    }
+                },
+            )
+            store.refreshAndEvict(nowMs = System.currentTimeMillis())
+            val snapshot = requireNotNull(store.playlistSnapshotWithMetadata())
+            val metadata = snapshot.metadata
+
+            assertFalse(snapshot.content.toString(Charsets.UTF_8).contains("#EXT-X-ENDLIST"))
+            assertEquals(index, metadata.lastSegmentIndex)
+            assertEquals(index, metadata.producerLastSegmentIndex)
+            assertEquals(firstIndex, metadata.mediaSequence)
+            assertEquals(firstIndex, metadata.firstSegmentIndex)
+            assertTrue(metadata.segmentCount in 1..4)
+            requireNotNull(store.openSegment(segmentName)).use { lease ->
+                assertEquals(128L, lease.contentLength)
+            }
+            observedLastIndexes += requireNotNull(metadata.lastSegmentIndex)
+            delay(2_000L)
+        }
+
+        assertEquals((0..15).toList(), observedLastIndexes)
+    }
+
+    private fun segmentName(index: Int): String = "segment_${index.toString().padStart(5, '0')}.ts"
 }

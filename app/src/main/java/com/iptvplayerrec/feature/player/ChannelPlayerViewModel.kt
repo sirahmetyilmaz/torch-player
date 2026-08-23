@@ -15,6 +15,11 @@ import com.iptvplayerrec.playback.LiveBrowseContext
 import com.iptvplayerrec.playback.LiveChannelDirection
 import com.iptvplayerrec.playback.MultiviewChannelIdentity
 import com.iptvplayerrec.playback.PlaybackRecoveryUiState
+import com.iptvplayerrec.playback.classifyLiveStream
+import com.iptvplayerrec.playback.cast.CastContentType
+import com.iptvplayerrec.playback.cast.CastMediaMetadata
+import com.iptvplayerrec.playback.cast.CastMediaRequest
+import com.iptvplayerrec.playback.cast.castMimeType
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -140,7 +145,9 @@ class ChannelPlayerViewModel(
         }
     }
 
-    override fun onAppBackgrounded() = controller.pause()
+    override fun onAppBackgrounded() {
+        if (!controller.isRemotePlayback) controller.pause()
+    }
     override fun onPictureInPictureChanged(isInPictureInPicture: Boolean) = Unit
     override fun resumePlayback() = Unit
     override fun restartPlayback() = Unit
@@ -159,6 +166,24 @@ class ChannelPlayerViewModel(
     }
 
     private fun playChannel(channel: ChannelEntity) {
+        val castContentType = when (channel.contentType) {
+            "MOVIE" -> CastContentType.MOVIE
+            "SERIES" -> CastContentType.EPISODE
+            else -> CastContentType.LIVE
+        }
+        controller.configureCast(
+            CastMediaRequest(
+                mediaId = "rectv:m3u:${channel.profileId}:${castContentType.name}:${channel.id}",
+                playbackUrl = channel.streamUrl,
+                mimeType = castMimeType(
+                    contentType = castContentType,
+                    extension = channel.streamUrl.substringBefore('?').substringAfterLast('.', ""),
+                    liveFormat = classifyLiveStream(channel.streamUrl),
+                ),
+                contentType = castContentType,
+                metadata = CastMediaMetadata(channel.name, artworkUrl = channel.logoUrl),
+            ),
+        )
         if (channel.contentType in LIVE_CONTENT_TYPES) {
             controller.playLive(
                 LivePlaybackRequest(

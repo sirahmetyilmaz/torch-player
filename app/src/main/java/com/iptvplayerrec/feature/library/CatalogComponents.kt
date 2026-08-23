@@ -35,6 +35,7 @@ import coil3.compose.AsyncImage
 import com.iptvplayerrec.R
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
+import com.iptvplayerrec.ui.platform.tvFocusVisual
 
 @Composable
 internal fun CatalogSearchField(
@@ -56,7 +57,7 @@ internal fun CatalogSearchField(
             }
         },
         singleLine = true,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.tvFocusVisual().fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         colors = OutlinedTextFieldDefaults.colors(
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -68,7 +69,7 @@ internal fun CatalogSearchField(
 
 @Composable
 internal fun CatalogFavoriteButton(isFavorite: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
+    IconButton(onClick = onClick, modifier = Modifier.tvFocusVisual()) {
         Icon(
             imageVector = if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
             contentDescription = stringResource(

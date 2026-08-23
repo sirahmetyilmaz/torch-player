@@ -1,6 +1,7 @@
 package com.iptvplayerrec.playback.timeshift
 
 import java.io.ByteArrayOutputStream
+import java.util.Collections
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -55,6 +56,46 @@ class LocalTimeshiftIngestorTest {
         assertFalse(request.toString().contains("user"))
         assertFalse(request.toString().contains("password"))
         assertFalse(request.toString().contains("secret"))
+        ingestor.release()
+        server.shutdown()
+    }
+
+    @Test fun `live relay reconnects after a completed upstream response with media bytes`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setBody("first"))
+        server.enqueue(MockResponse().setBody("second"))
+        server.enqueue(MockResponse().setResponseCode(403))
+        server.start()
+        val output = ByteArrayOutputStream()
+        val diagnostics = Collections.synchronizedList(mutableListOf<TimeshiftUpstreamDiagnostic>())
+        val ingestor = OkHttpLocalTimeshiftIngestor(
+            httpClient = OkHttpClient(),
+            retryPolicy = TimeshiftIngestRetryPolicy(listOf(0L)),
+            reconnectOnEndOfStream = true,
+            diagnosticObserver = TimeshiftUpstreamDiagnosticObserver { diagnostics += it },
+        )
+
+        assertTrue(ingestor.start(TimeshiftUpstreamRequest(server.url("/live.ts").toString()), output))
+        val failure = withTimeout(10_000L) {
+            ingestor.state.first { it is TimeshiftIngestState.Failed } as TimeshiftIngestState.Failed
+        }
+
+        assertEquals("firstsecond", output.toString(Charsets.UTF_8.name()))
+        assertEquals(3, ingestor.connectionAttempts)
+        assertEquals(3, server.requestCount)
+        assertEquals(TimeshiftIngestError.AUTHORIZATION, failure.error)
+        assertEquals(
+            listOf(
+                TimeshiftUpstreamDiagnosticEvent.CONNECTED to 0,
+                TimeshiftUpstreamDiagnosticEvent.EOF to 0,
+                TimeshiftUpstreamDiagnosticEvent.RECONNECT_SCHEDULED to 0,
+                TimeshiftUpstreamDiagnosticEvent.RECONNECTED to 1,
+                TimeshiftUpstreamDiagnosticEvent.EOF to 1,
+                TimeshiftUpstreamDiagnosticEvent.RECONNECT_SCHEDULED to 1,
+            ),
+            diagnostics.map { it.event to it.generation },
+        )
+        assertTrue(diagnostics.all { it.elapsedMs >= 0L })
         ingestor.release()
         server.shutdown()
     }

@@ -22,6 +22,11 @@ import com.iptvplayerrec.playback.PlaybackStatus
 import com.iptvplayerrec.playback.WatchProgressContentType
 import com.iptvplayerrec.playback.WatchProgressPolicy
 import com.iptvplayerrec.playback.shouldReplacePersistedProgress
+import com.iptvplayerrec.playback.cast.CastContentType
+import com.iptvplayerrec.playback.cast.CastMediaMetadata
+import com.iptvplayerrec.playback.cast.CastMediaRequest
+import com.iptvplayerrec.playback.cast.CastProgressWriter
+import com.iptvplayerrec.playback.cast.castMimeType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -112,6 +117,7 @@ class XtreamPlayerViewModel(
                 }
                 if (generation != selectionGeneration) return@runCatching
                 mutableTitle.value = playback.title
+                configureCast(playback)
                 if (target is XtreamPlaybackTarget.Episode) {
                     favoriteIdentity.value = repository.episodeSeriesId(target.profileId, target.episodeId)?.let {
                         FavoriteIdentity(target.profileId, ContentType.SERIES, it)
@@ -194,6 +200,7 @@ class XtreamPlayerViewModel(
             mutableTitle.value = playback.title
             mutableChannelChange.value = ChannelChangeUiState(adjacent.name, adjacent.streamIcon)
             recordRecentLiveChannel(adjacent.providerStreamId)
+            configureCast(playback, adjacent.providerStreamId)
             controller.playLive(
                 LivePlaybackRequest(
                     url = playback.url,
@@ -210,7 +217,7 @@ class XtreamPlayerViewModel(
 
     override fun onAppBackgrounded() {
         persistProgress(controller.snapshot.value, force = true, durable = true)
-        controller.pause()
+        if (!controller.isRemotePlayback) controller.pause()
     }
 
     override fun onPictureInPictureChanged(isInPictureInPicture: Boolean) {
@@ -251,6 +258,65 @@ class XtreamPlayerViewModel(
         } else {
             controller.play(playback.url)
         }
+    }
+
+    private fun configureCast(
+        playback: com.iptvplayerrec.data.repository.XtreamPlayback,
+        liveStreamId: Long? = null,
+    ) {
+        val castType = when (target) {
+            is XtreamPlaybackTarget.Live -> CastContentType.LIVE
+            is XtreamPlaybackTarget.Movie -> CastContentType.MOVIE
+            is XtreamPlaybackTarget.Episode -> CastContentType.EPISODE
+        }
+        val contentId = when (target) {
+            is XtreamPlaybackTarget.Live -> liveStreamId ?: currentLiveId.value ?: target.streamId
+            is XtreamPlaybackTarget.Movie -> target.streamId
+            is XtreamPlaybackTarget.Episode -> target.episodeId
+        }
+        val profileId = when (target) {
+            is XtreamPlaybackTarget.Live -> target.profileId
+            is XtreamPlaybackTarget.Movie -> target.profileId
+            is XtreamPlaybackTarget.Episode -> target.profileId
+        }
+        val writer = progressIdentity?.let { identity ->
+            CastProgressWriter { update ->
+                repository.saveWatchProgress(
+                    identity.profileId,
+                    identity.type,
+                    identity.contentId,
+                    update.positionMs,
+                    update.durationMs,
+                )
+            }
+        }
+        controller.configureCast(
+            CastMediaRequest(
+                mediaId = "rectv:xtream:$profileId:${castType.name}:$contentId",
+                playbackUrl = playback.url,
+                mimeType = castMimeType(
+                    contentType = castType,
+                    extension = playback.containerExtension,
+                    liveFormat = liveStreamFormatHint(playback.containerExtension),
+                ),
+                contentType = castType,
+                metadata = CastMediaMetadata(
+                    title = playback.title,
+                    subtitle = playback.seriesTitle?.let { series ->
+                        listOfNotNull(
+                            series,
+                            playback.seasonNumber?.let { "Sezon $it" },
+                            playback.episodeNumber?.let { "Bölüm $it" },
+                        ).joinToString(" · ")
+                    },
+                    artworkUrl = playback.artworkUrl,
+                    seriesTitle = playback.seriesTitle,
+                    seasonNumber = playback.seasonNumber,
+                    episodeNumber = playback.episodeNumber,
+                ),
+            ),
+            writer,
+        )
     }
 
     private fun recordRecentLiveChannel(streamId: Long) {

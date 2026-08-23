@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.iptvplayerrec.R
 import com.iptvplayerrec.data.search.SearchNormalizer
 import com.iptvplayerrec.ui.theme.AppSpacing
+import com.iptvplayerrec.ui.platform.tvFocusVisual
 
 internal data class CategorySelectorItem(
     val id: String,
@@ -83,7 +84,10 @@ internal fun CategorySelectorSheet(
                                 Icon(Icons.Outlined.Check, contentDescription = stringResource(R.string.selected))
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().clickable { onSelected(category) },
+                        modifier = Modifier
+                            .tvFocusVisual()
+                            .fillMaxWidth()
+                            .clickable { onSelected(category) },
                     )
                 }
             }

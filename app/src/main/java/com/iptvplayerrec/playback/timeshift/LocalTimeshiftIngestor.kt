@@ -43,6 +43,23 @@ interface LocalTimeshiftIngestor {
     suspend fun release()
 }
 
+enum class TimeshiftUpstreamDiagnosticEvent(val logValue: String) {
+    CONNECTED("connected"),
+    EOF("eof"),
+    RECONNECT_SCHEDULED("reconnect_scheduled"),
+    RECONNECTED("reconnected"),
+}
+
+data class TimeshiftUpstreamDiagnostic(
+    val event: TimeshiftUpstreamDiagnosticEvent,
+    val generation: Int,
+    val elapsedMs: Long,
+)
+
+fun interface TimeshiftUpstreamDiagnosticObserver {
+    fun onEvent(diagnostic: TimeshiftUpstreamDiagnostic)
+}
+
 sealed interface TimeshiftIngestState {
     data object Idle : TimeshiftIngestState
     data class Connecting(val attempt: Int, val maximumAttempts: Int) : TimeshiftIngestState
@@ -80,6 +97,8 @@ data class TimeshiftIngestRetryPolicy(
 class OkHttpLocalTimeshiftIngestor(
     private val httpClient: OkHttpClient,
     private val retryPolicy: TimeshiftIngestRetryPolicy = TimeshiftIngestRetryPolicy(),
+    private val reconnectOnEndOfStream: Boolean = false,
+    private val diagnosticObserver: TimeshiftUpstreamDiagnosticObserver? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : LocalTimeshiftIngestor {
     private val lock = Any()
@@ -90,6 +109,8 @@ class OkHttpLocalTimeshiftIngestor(
     override val connectionAttempts: Int get() = attemptCounter.get()
     private val receivedByteCounter = AtomicLong(0L)
     override val bytesReceived: Long get() = receivedByteCounter.get()
+    private val upstreamGeneration = AtomicInteger(-1)
+    private var startedAtElapsedMs = 0L
 
     private var worker: Job? = null
     private var activeCall: Call? = null
@@ -98,6 +119,7 @@ class OkHttpLocalTimeshiftIngestor(
 
     override fun start(request: TimeshiftUpstreamRequest, sink: OutputStream): Boolean = synchronized(lock) {
         if (released || worker != null) return false
+        startedAtElapsedMs = elapsedRealtimeMs()
         activeSink = sink
         worker = scope.launch {
             try {
@@ -114,10 +136,12 @@ class OkHttpLocalTimeshiftIngestor(
     }
 
     private suspend fun streamWithRetry(request: TimeshiftUpstreamRequest, sink: OutputStream) {
-        for ((index, retryDelayMs) in retryPolicy.retryDelaysMs.withIndex()) {
+        var transientFailureCount = 0
+        while (true) {
+            val retryDelayMs = retryPolicy.retryDelaysMs[transientFailureCount]
             if (retryDelayMs > 0L) delay(retryDelayMs)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            val attempt = index + 1
+            val attempt = attemptCounter.get() + 1
             mutableState.value = TimeshiftIngestState.Connecting(attempt, retryPolicy.maximumAttempts)
             attemptCounter.incrementAndGet()
             val outcome = runAttempt(request, sink)
@@ -125,6 +149,14 @@ class OkHttpLocalTimeshiftIngestor(
                 AttemptOutcome.Completed -> {
                     mutableState.value = TimeshiftIngestState.Completed
                     return
+                }
+                is AttemptOutcome.ReconnectableEndOfStream -> {
+                    transientFailureCount = 0
+                    notifyDiagnostic(
+                        TimeshiftUpstreamDiagnosticEvent.RECONNECT_SCHEDULED,
+                        outcome.generation,
+                    )
+                    delay(END_OF_STREAM_RECONNECT_DELAY_MS)
                 }
                 is AttemptOutcome.PermanentFailure -> {
                     mutableState.value = TimeshiftIngestState.Failed(
@@ -135,7 +167,7 @@ class OkHttpLocalTimeshiftIngestor(
                     return
                 }
                 is AttemptOutcome.TransientFailure -> {
-                    if (attempt == retryPolicy.maximumAttempts) {
+                    if (transientFailureCount >= retryPolicy.maximumAttempts - 1) {
                         mutableState.value = TimeshiftIngestState.Failed(
                             outcome.error,
                             outcome.stage,
@@ -143,6 +175,7 @@ class OkHttpLocalTimeshiftIngestor(
                         )
                         return
                     }
+                    transientFailureCount++
                 }
             }
         }
@@ -193,7 +226,17 @@ class OkHttpLocalTimeshiftIngestor(
                         "HTTP_${response.code}",
                     )
                     else -> {
+                        val generation = upstreamGeneration.incrementAndGet()
+                        notifyDiagnostic(
+                            if (generation == 0) {
+                                TimeshiftUpstreamDiagnosticEvent.CONNECTED
+                            } else {
+                                TimeshiftUpstreamDiagnosticEvent.RECONNECTED
+                            },
+                            generation,
+                        )
                         mutableState.value = TimeshiftIngestState.Streaming
+                        var bytesReceivedThisAttempt = 0L
                         response.body.byteStream().use { input ->
                             val buffer = ByteArray(COPY_BUFFER_BYTES)
                             while (true) {
@@ -207,6 +250,7 @@ class OkHttpLocalTimeshiftIngestor(
                                     )
                                 }
                                 if (read < 0) break
+                                bytesReceivedThisAttempt += read.toLong()
                                 receivedByteCounter.addAndGet(read.toLong())
                                 try {
                                     sink.write(buffer, 0, read)
@@ -228,7 +272,12 @@ class OkHttpLocalTimeshiftIngestor(
                                 )
                             }
                         }
-                        AttemptOutcome.Completed
+                        if (reconnectOnEndOfStream && bytesReceivedThisAttempt > 0L) {
+                            notifyDiagnostic(TimeshiftUpstreamDiagnosticEvent.EOF, generation)
+                            AttemptOutcome.ReconnectableEndOfStream(generation)
+                        } else {
+                            AttemptOutcome.Completed
+                        }
                     }
                 }
             }
@@ -290,8 +339,21 @@ class OkHttpLocalTimeshiftIngestor(
         scope.cancel()
     }
 
+    private fun notifyDiagnostic(event: TimeshiftUpstreamDiagnosticEvent, generation: Int) {
+        diagnosticObserver?.onEvent(
+            TimeshiftUpstreamDiagnostic(
+                event = event,
+                generation = generation,
+                elapsedMs = (elapsedRealtimeMs() - startedAtElapsedMs).coerceAtLeast(0L),
+            ),
+        )
+    }
+
+    private fun elapsedRealtimeMs(): Long = System.nanoTime() / NANOS_PER_MILLISECOND
+
     private sealed interface AttemptOutcome {
         data object Completed : AttemptOutcome
+        data class ReconnectableEndOfStream(val generation: Int) : AttemptOutcome
         data class TransientFailure(
             val error: TimeshiftIngestError,
             val stage: LocalTimeshiftFailureStage,
@@ -306,5 +368,7 @@ class OkHttpLocalTimeshiftIngestor(
 
     private companion object {
         const val COPY_BUFFER_BYTES = 64 * 1024
+        const val END_OF_STREAM_RECONNECT_DELAY_MS = 250L
+        const val NANOS_PER_MILLISECOND = 1_000_000L
     }
 }

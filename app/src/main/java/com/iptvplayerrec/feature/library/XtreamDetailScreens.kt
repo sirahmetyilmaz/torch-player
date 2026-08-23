@@ -33,9 +33,17 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -47,17 +55,25 @@ import com.iptvplayerrec.data.local.EpisodeListItem
 import com.iptvplayerrec.playback.WatchProgressPolicy
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
+import com.iptvplayerrec.ui.platform.DeviceFormFactor
+import com.iptvplayerrec.ui.platform.LocalDeviceFormFactor
+import com.iptvplayerrec.ui.platform.tvFocusVisual
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MovieDetailScreen(viewModel: MovieDetailViewModel, onBack: () -> Unit, onPlay: () -> Unit) {
+    val formFactor = LocalDeviceFormFactor.current
+    val playFocusRequester = remember { FocusRequester() }
     val movie by viewModel.movie.collectAsStateWithLifecycle()
     val detail by viewModel.detail.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val loadFailed by viewModel.loadFailed.collectAsStateWithLifecycle()
     val favorite by viewModel.favorite.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
+    LaunchedEffect(movie?.providerStreamId, formFactor) {
+        if (formFactor == DeviceFormFactor.TELEVISION && movie != null) playFocusRequester.requestFocus()
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -91,7 +107,11 @@ fun MovieDetailScreen(viewModel: MovieDetailViewModel, onBack: () -> Unit, onPla
                         detail?.releaseDate.safeYear()?.let { MetadataText(it) }
                         detail?.let { formattedDuration(it.durationSeconds, it.duration) }?.let { MetadataText(it) }
                         detail?.genre.safeMetadata()?.let { MetadataText(it) }
-                        Button(onClick = onPlay, enabled = movie != null) {
+                        Button(
+                            onClick = onPlay,
+                            enabled = movie != null,
+                            modifier = Modifier.tvFocusVisual().focusRequester(playFocusRequester),
+                        ) {
                             Icon(Icons.Outlined.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.play_movie))
@@ -128,6 +148,7 @@ fun SeriesDetailScreen(
     onBack: () -> Unit,
     onEpisodeSelected: (Long) -> Unit,
 ) {
+    var focusedEpisodeId by rememberSaveable { mutableStateOf<Long?>(null) }
     val series by viewModel.series.collectAsStateWithLifecycle()
     val seasons by viewModel.seasons.collectAsStateWithLifecycle()
     val selectedSeason by viewModel.selectedSeason.collectAsStateWithLifecycle()
@@ -197,6 +218,7 @@ fun SeriesDetailScreen(
                             selected = selectedSeason == season.seasonNumber,
                             onClick = { viewModel.selectSeason(season.seasonNumber) },
                             label = { Text(stringResource(R.string.season_label, season.seasonNumber)) },
+                            modifier = Modifier.tvFocusVisual(),
                         )
                     }
                 }
@@ -219,7 +241,12 @@ fun SeriesDetailScreen(
                     )
                 }
                 else -> items(episodes, key = { it.episode.providerEpisodeId }) { episode ->
-                    EpisodeRow(episode) { onEpisodeSelected(episode.episode.providerEpisodeId) }
+                    EpisodeRow(
+                        item = episode,
+                        onClick = { onEpisodeSelected(episode.episode.providerEpisodeId) },
+                        shouldRestoreFocus = focusedEpisodeId == episode.episode.providerEpisodeId,
+                        onFocused = { focusedEpisodeId = episode.episode.providerEpisodeId },
+                    )
                 }
             }
         }
@@ -227,10 +254,23 @@ fun SeriesDetailScreen(
 }
 
 @Composable
-private fun EpisodeRow(item: EpisodeListItem, onClick: () -> Unit) {
+private fun EpisodeRow(
+    item: EpisodeListItem,
+    onClick: () -> Unit,
+    shouldRestoreFocus: Boolean,
+    onFocused: () -> Unit,
+) {
     val episode = item.episode
+    val isTv = LocalDeviceFormFactor.current == DeviceFormFactor.TELEVISION
+    val focusRequester = remember(episode.providerEpisodeId) { FocusRequester() }
+    LaunchedEffect(shouldRestoreFocus, isTv) {
+        if (isTv && shouldRestoreFocus) focusRequester.requestFocus()
+    }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick)
+        Modifier.tvFocusVisual()
+            .focusRequester(focusRequester)
+            .onFocusChanged { if (it.isFocused) onFocused() }
+            .fillMaxWidth().clickable(onClick = onClick)
             .padding(horizontal = AppSpacing.screen, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

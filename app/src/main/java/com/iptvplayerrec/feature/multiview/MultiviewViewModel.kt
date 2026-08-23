@@ -22,6 +22,7 @@ import com.iptvplayerrec.playback.PlayerController
 import com.iptvplayerrec.playback.assignMultiviewChannel
 import com.iptvplayerrec.playback.changeMultiviewLayout
 import com.iptvplayerrec.playback.liveStreamFormatHint
+import com.iptvplayerrec.playback.preserveMultiviewActiveAudioTile
 import com.iptvplayerrec.playback.shouldKeepMultiviewSession
 import com.iptvplayerrec.playback.shouldRecordMultiviewRecent
 import com.iptvplayerrec.playback.updateMultiviewTilePlayback
@@ -159,17 +160,14 @@ class MultiviewViewModel(
         categoryId.value = value
     }
 
-    fun selectChannel(tileId: Int, channel: MultiviewChannel) {
+    fun selectChannel(
+        tileId: Int,
+        channel: MultiviewChannel,
+        preserveActiveAudio: Boolean = false,
+    ) {
         if (released) return
-        when (val assignment = assignMultiviewChannel(mutableUiState.value, tileId, channel)) {
-            is MultiviewChannelAssignment.Accepted -> {
-                mutableUiState.value = assignment.state
-                startTile(tileId, channel)
-            }
-            MultiviewChannelAssignment.Duplicate -> {
-                mutableUiState.value = mutableUiState.value.copy(message = DUPLICATE_CHANNEL_MESSAGE)
-            }
-            MultiviewChannelAssignment.InvalidTile -> Unit
+        if (applyChannelAssignment(tileId, channel, preserveActiveAudio)) {
+            startTile(tileId, channel, preserveActiveAudio)
         }
     }
 
@@ -226,7 +224,11 @@ class MultiviewViewModel(
         playerRegistry.releaseAll()
     }
 
-    private fun startTile(tileId: Int, channel: MultiviewChannel) {
+    private fun startTile(
+        tileId: Int,
+        channel: MultiviewChannel,
+        preserveActiveAudio: Boolean,
+    ) {
         playbackJobs.remove(tileId)?.cancel()
         playerRegistry.release(tileId)
         val generation = ++generations[tileId]
@@ -242,20 +244,17 @@ class MultiviewViewModel(
                 )
                 return@launch
             }
-            selectResolved(tileId, resolved.copy(channel = channel))
+            selectResolved(tileId, resolved.copy(channel = channel), preserveActiveAudio)
         }
     }
 
-    private fun selectResolved(tileId: Int, resolved: ResolvedMultiviewChannel) {
+    private fun selectResolved(
+        tileId: Int,
+        resolved: ResolvedMultiviewChannel,
+        preserveActiveAudio: Boolean = false,
+    ) {
         if (released) return
-        when (val assignment = assignMultiviewChannel(mutableUiState.value, tileId, resolved.channel)) {
-            is MultiviewChannelAssignment.Accepted -> mutableUiState.value = assignment.state
-            MultiviewChannelAssignment.Duplicate -> {
-                mutableUiState.value = mutableUiState.value.copy(message = DUPLICATE_CHANNEL_MESSAGE)
-                return
-            }
-            MultiviewChannelAssignment.InvalidTile -> return
-        }
+        if (!applyChannelAssignment(tileId, resolved.channel, preserveActiveAudio)) return
         val generation = generations[tileId]
         val controller = runCatching { playerRegistry.replace(tileId) }.getOrElse {
             mutableUiState.value = updateMultiviewTilePlayback(
@@ -296,6 +295,29 @@ class MultiviewViewModel(
             }
         }
         recordRecent(resolved.channel.identity)
+    }
+
+    private fun applyChannelAssignment(
+        tileId: Int,
+        channel: MultiviewChannel,
+        preserveActiveAudio: Boolean,
+    ): Boolean {
+        val previousActiveAudioTileId = mutableUiState.value.activeAudioTileId
+        return when (val assignment = assignMultiviewChannel(mutableUiState.value, tileId, channel)) {
+            is MultiviewChannelAssignment.Accepted -> {
+                mutableUiState.value = preserveMultiviewActiveAudioTile(
+                    previousState = mutableUiState.value.copy(activeAudioTileId = previousActiveAudioTileId),
+                    assignedState = assignment.state,
+                    preserveActiveAudio = preserveActiveAudio,
+                )
+                true
+            }
+            MultiviewChannelAssignment.Duplicate -> {
+                mutableUiState.value = mutableUiState.value.copy(message = DUPLICATE_CHANNEL_MESSAGE)
+                false
+            }
+            MultiviewChannelAssignment.InvalidTile -> false
+        }
     }
 
     private suspend fun resolveChannel(identity: MultiviewChannelIdentity): ResolvedMultiviewChannel? {

@@ -55,6 +55,9 @@ import com.iptvplayerrec.feature.source.syncStageText
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
 import com.iptvplayerrec.playback.LiveBrowseContext
+import com.iptvplayerrec.ui.platform.DeviceFormFactor
+import com.iptvplayerrec.ui.platform.LocalDeviceFormFactor
+import com.iptvplayerrec.ui.platform.tvFocusVisual
 
 @Composable
 fun ChannelLibraryScreen(
@@ -63,6 +66,8 @@ fun ChannelLibraryScreen(
     onChannelSelected: (Long, LiveBrowseContext) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val formFactor = LocalDeviceFormFactor.current
+    val posterWidth = if (formFactor == DeviceFormFactor.TELEVISION) 180.dp else AppDimensions.posterWidth
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
@@ -97,17 +102,19 @@ fun ChannelLibraryScreen(
                         selected = !favoriteOnly && selectedCategory == null,
                         onClick = viewModel::selectAll,
                         label = { Text(stringResource(R.string.all)) },
+                        modifier = Modifier.tvFocusVisual(),
                     )
                     FilterChip(
                         selected = favoriteOnly,
                         onClick = viewModel::selectFavorites,
                         label = { Text(stringResource(R.string.favorites)) },
+                        modifier = Modifier.tvFocusVisual(),
                     )
                     val selectedName = categories.firstOrNull { it.name == selectedCategory }?.name
                     FilterChip(
                         selected = selectedName != null,
                         onClick = { categorySelectorOpen = true },
-                        modifier = Modifier.widthIn(max = 140.dp),
+                        modifier = Modifier.tvFocusVisual().widthIn(max = 180.dp),
                         label = {
                             Text(
                                 selectedName ?: stringResource(R.string.categories),
@@ -148,7 +155,7 @@ fun ChannelLibraryScreen(
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(AppDimensions.posterWidth),
+                    columns = GridCells.Adaptive(posterWidth),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(AppSpacing.screen),
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.card),
@@ -250,8 +257,9 @@ private fun SyncBanner(syncState: PlaylistSyncState) {
 
 @Composable
 private fun M3uLiveRow(item: ChannelListItem, onOpen: () -> Unit, onFavorite: () -> Unit) {
+    val isTv = LocalDeviceFormFactor.current == DeviceFormFactor.TELEVISION
     Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        modifier = Modifier.tvFocusVisual().fillMaxWidth().clickable(onClick = onOpen),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
     ) {
@@ -301,17 +309,18 @@ private fun M3uLiveRow(item: ChannelListItem, onOpen: () -> Unit, onFavorite: ()
                     )
                 }
             }
-            CatalogFavoriteButton(item.isFavorite, onFavorite)
+            if (!isTv) CatalogFavoriteButton(item.isFavorite, onFavorite)
         }
     }
 }
 
 @Composable
 private fun M3uPosterCard(item: ChannelListItem, onOpen: () -> Unit, onFavorite: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+    val isTv = LocalDeviceFormFactor.current == DeviceFormFactor.TELEVISION
+    Column(Modifier.tvFocusVisual().fillMaxWidth().clickable(onClick = onOpen)) {
         Box {
             CatalogImage(item.logoUrl, item.name, Modifier.fillMaxWidth().aspectRatio(0.68f))
-            Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+            if (!isTv) Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
                 CatalogFavoriteButton(item.isFavorite, onFavorite)
             }
         }

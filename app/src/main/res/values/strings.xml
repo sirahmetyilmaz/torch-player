@@ -173,6 +173,13 @@
     <string name="multiview_open_fullscreen">Tam ekranda aç</string>
     <string name="multiview_active_audio">Ses açık</string>
     <string name="multiview_channel_error">Bu kanal şu anda açılamıyor.</string>
+    <string name="cast_playing_on_device">%1$s cihazında oynatılıyor</string>
+    <string name="cast_playing_remotely">Cast cihazında oynatılıyor</string>
+    <string name="cast_connecting">Cast cihazına bağlanılıyor</string>
+    <string name="stop_cast_playback">Yayını durdur</string>
+    <string name="cast_relay_channel_name">Canlı yayın aktarımı</string>
+    <string name="cast_relay_notification_title">RecTV</string>
+    <string name="cast_relay_notification_text">TV\'ye canlı yayın aktarılıyor</string>
     <string name="aspect_ratio">Görüntü modu</string>
     <string name="default_track">Varsayılan</string>
     <string name="subtitles_off">Kapalı</string>

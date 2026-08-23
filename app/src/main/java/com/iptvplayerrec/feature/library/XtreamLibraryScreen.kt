@@ -54,6 +54,9 @@ import com.iptvplayerrec.data.repository.XtreamSyncStage
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
 import com.iptvplayerrec.playback.LiveBrowseContext
+import com.iptvplayerrec.ui.platform.DeviceFormFactor
+import com.iptvplayerrec.ui.platform.LocalDeviceFormFactor
+import com.iptvplayerrec.ui.platform.tvFocusVisual
 
 @Composable
 fun XtreamLibraryScreen(
@@ -64,6 +67,8 @@ fun XtreamLibraryScreen(
     onSeriesSelected: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val formFactor = LocalDeviceFormFactor.current
+    val posterWidth = if (formFactor == DeviceFormFactor.TELEVISION) 180.dp else AppDimensions.posterWidth
     val category by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     val favoriteOnly by viewModel.favoriteOnly.collectAsStateWithLifecycle()
@@ -95,17 +100,20 @@ fun XtreamLibraryScreen(
                         selected = !favoriteOnly && !recentlyAddedOnly && category == null,
                         onClick = viewModel::selectAll,
                         label = { Text(stringResource(R.string.all)) },
+                        modifier = Modifier.tvFocusVisual(),
                     )
                     FilterChip(
                         selected = favoriteOnly,
                         onClick = viewModel::selectFavorites,
                         label = { Text(stringResource(R.string.favorites)) },
+                        modifier = Modifier.tvFocusVisual(),
                     )
                     if (section != LibrarySection.LIVE) {
                         FilterChip(
                             selected = recentlyAddedOnly,
                             onClick = viewModel::selectRecentlyAdded,
                             label = { Text(stringResource(R.string.recently_added)) },
+                            modifier = Modifier.tvFocusVisual(),
                         )
                     }
                     if (section == LibrarySection.LIVE) {
@@ -162,7 +170,7 @@ fun XtreamLibraryScreen(
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(AppDimensions.posterWidth),
+                    columns = GridCells.Adaptive(posterWidth),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(AppSpacing.screen),
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.card),
@@ -233,7 +241,7 @@ private fun CategoryFilterChip(selectedName: String?, onClick: () -> Unit) {
     FilterChip(
         selected = selectedName != null,
         onClick = onClick,
-        modifier = Modifier.widthIn(max = 180.dp),
+        modifier = Modifier.tvFocusVisual().widthIn(max = 180.dp),
         label = {
             Text(
                 selectedName ?: stringResource(R.string.categories),
@@ -270,8 +278,9 @@ private fun XtreamLiveRow(
     onOpen: () -> Unit,
     onFavorite: () -> Unit,
 ) {
+    val isTv = LocalDeviceFormFactor.current == DeviceFormFactor.TELEVISION
     Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        modifier = Modifier.tvFocusVisual().fillMaxWidth().clickable(onClick = onOpen),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
     ) {
@@ -315,17 +324,18 @@ private fun XtreamLiveRow(
                     }
                 }
             }
-            CatalogFavoriteButton(item.isFavorite, onFavorite)
+            if (!isTv) CatalogFavoriteButton(item.isFavorite, onFavorite)
         }
     }
 }
 
 @Composable
 private fun XtreamPosterCard(item: XtreamLibraryItem, onOpen: () -> Unit, onFavorite: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+    val isTv = LocalDeviceFormFactor.current == DeviceFormFactor.TELEVISION
+    Column(Modifier.tvFocusVisual().fillMaxWidth().clickable(onClick = onOpen)) {
         Box {
             CatalogImage(item.imageUrl, item.name, Modifier.fillMaxWidth().aspectRatio(0.68f))
-            Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+            if (!isTv) Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
                 CatalogFavoriteButton(item.isFavorite, onFavorite)
             }
         }

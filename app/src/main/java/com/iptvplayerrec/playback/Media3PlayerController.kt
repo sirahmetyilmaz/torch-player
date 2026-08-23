@@ -658,6 +658,19 @@ class Media3PlayerController(
 
     override fun pause() = exoPlayer.pause()
 
+    override suspend fun stopForRemotePlayback() {
+        endTemporaryPlaybackSpeed()
+        ++selectionGeneration
+        selectionJob?.cancel()
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        activeLiveRequest = null
+        activeTimeshiftMode = null
+        activeLocalSession = null
+        stopLocalSession()
+        mutableSnapshot.value = PlaybackSnapshot()
+    }
+
     override fun setAudioActive(active: Boolean) {
         exoPlayer.setAudioAttributes(MEDIA_AUDIO_ATTRIBUTES, active)
         exoPlayer.volume = if (active) 1f else 0f

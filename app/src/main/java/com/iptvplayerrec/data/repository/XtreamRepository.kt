@@ -512,6 +512,7 @@ class XtreamRepository(
             } else {
                 null
             },
+            artworkUrl = stream.streamIcon,
         )
     }
 
@@ -549,18 +550,26 @@ class XtreamRepository(
                 requireNotNull(profile.serverUrl), credentials(profile), streamId,
                 movie.containerExtension, movie.directSource,
             ),
+            containerExtension = movie.containerExtension,
+            artworkUrl = movie.streamIcon,
         )
     }
 
     suspend fun episodePlayback(profileId: Long, episodeId: Long): XtreamPlayback {
         val profile = requireXtreamProfile(profileId)
         val episode = requireNotNull(dao.getEpisode(profileId, episodeId))
+        val series = dao.getSeries(profileId, episode.providerSeriesId)
         return XtreamPlayback(
             episode.title,
             XtreamStreamUrlFactory.episode(
                 requireNotNull(profile.serverUrl), credentials(profile), episodeId,
                 episode.containerExtension, episode.directSource,
             ),
+            containerExtension = episode.containerExtension,
+            artworkUrl = episode.image ?: series?.cover,
+            seriesTitle = series?.name,
+            seasonNumber = episode.seasonNumber,
+            episodeNumber = episode.episodeNumber,
         )
     }
 
@@ -636,6 +645,10 @@ data class XtreamPlayback(
     val title: String,
     val url: String,
     val containerExtension: String? = null,
+    val artworkUrl: String? = null,
+    val seriesTitle: String? = null,
+    val seasonNumber: Int? = null,
+    val episodeNumber: Int? = null,
 )
 
 data class EpisodeNeighbors(val previousEpisodeId: Long?, val nextEpisodeId: Long?)

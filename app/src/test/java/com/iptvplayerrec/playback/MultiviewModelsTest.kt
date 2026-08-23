@@ -64,4 +64,16 @@ class MultiviewModelsTest {
         assertTrue(shouldRecordMultiviewRecent(null, identity))
         assertFalse(shouldRecordMultiviewRecent(identity, identity))
     }
+
+    @Test
+    fun `television channel replacement can preserve a different active audio tile`() {
+        var state = MultiviewUiState(layoutMode = MultiviewLayoutMode.TWO)
+        state = (assignMultiviewChannel(state, 0, channel(10)) as MultiviewChannelAssignment.Accepted).state
+        state = (assignMultiviewChannel(state, 1, channel(11)) as MultiviewChannelAssignment.Accepted).state
+        state = state.copy(activeAudioTileId = 0)
+        val replacement = (assignMultiviewChannel(state, 1, channel(12)) as MultiviewChannelAssignment.Accepted).state
+
+        assertEquals(0, preserveMultiviewActiveAudioTile(state, replacement, true).activeAudioTileId)
+        assertEquals(1, preserveMultiviewActiveAudioTile(state, replacement, false).activeAudioTileId)
+    }
 }

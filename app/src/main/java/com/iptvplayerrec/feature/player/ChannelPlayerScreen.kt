@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material.icons.outlined.CastConnected
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -93,6 +95,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -118,6 +123,7 @@ import com.iptvplayerrec.data.local.EpgNowNext
 import com.iptvplayerrec.data.epg.EpgPolicy
 import com.iptvplayerrec.feature.epg.formatEpgRange
 import com.iptvplayerrec.feature.epg.formatEpgTime
+import com.iptvplayerrec.feature.cast.RecTvCastButton
 import com.iptvplayerrec.playback.PlaybackErrorType
 import com.iptvplayerrec.playback.PlaybackMediaInfo
 import com.iptvplayerrec.playback.PlaybackRecoveryUiState
@@ -139,6 +145,9 @@ import com.iptvplayerrec.playback.formatPlaybackSpeed
 import com.iptvplayerrec.playback.resolveGestureDirection
 import com.iptvplayerrec.playback.nextOrientationTarget
 import com.iptvplayerrec.playback.toMedia3ResizeMode
+import com.iptvplayerrec.ui.platform.DeviceFormFactor
+import com.iptvplayerrec.ui.platform.LocalDeviceFormFactor
+import com.iptvplayerrec.ui.platform.tvFocusVisual
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -170,9 +179,12 @@ fun ChannelPlayerScreen(
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
     val epgNowNext by viewModel.epgNowNext.collectAsStateWithLifecycle()
     val multiviewEntry by viewModel.multiviewEntry.collectAsStateWithLifecycle()
+    val castState by viewModel.controller.castState.collectAsStateWithLifecycle()
     val snapshot by viewModel.controller.snapshot.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
+    val formFactor = LocalDeviceFormFactor.current
+    val isTelevision = formFactor == DeviceFormFactor.TELEVISION
     val activity = remember(context) { context.findActivity() }
     val originalWindowBrightness = remember(activity) { activity?.window?.attributes?.screenBrightness }
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
@@ -196,6 +208,9 @@ fun ChannelPlayerScreen(
     var feedbackToken by remember { mutableIntStateOf(0) }
     var temporarySpeedActive by remember { mutableStateOf(false) }
     var playerSize by remember { mutableStateOf(IntSize.Zero) }
+    val playerSurfaceFocusRequester = remember { FocusRequester() }
+    val playPauseFocusRequester = remember { FocusRequester() }
+    val retryFocusRequester = remember { FocusRequester() }
 
     fun showControls() {
         if (!controlsLocked) controlsVisible = true
@@ -212,7 +227,64 @@ fun ChannelPlayerScreen(
         onBack()
     }
 
-    BackHandler(onBack = ::handleBack)
+    fun handlePrioritizedBack() {
+        when {
+            activeSheet != null -> {
+                activeSheet = activeSheet?.backDestination()
+                showControls()
+            }
+            isTelevision && controlsVisible -> controlsVisible = false
+            else -> handleBack()
+        }
+    }
+
+    fun seekFromRemote(deltaMs: Long) {
+        if (!canSeek) return
+        viewModel.onUserSeek()
+        if (canTimeshiftSeek) {
+            viewModel.controller.seekTo(
+                clampTimeshiftPosition(timeshift.positionMs + deltaMs, timeshift),
+            )
+        } else {
+            viewModel.controller.seekBy(deltaMs)
+        }
+        showFeedback(GestureFeedback.Seek(deltaMs))
+        showControls()
+    }
+
+    fun handleRemoteAction(action: PlayerRemoteAction) {
+        when (action) {
+            PlayerRemoteAction.SHOW_CONTROLS -> showControls()
+            PlayerRemoteAction.CLOSE_MENU,
+            PlayerRemoteAction.HIDE_CONTROLS,
+            PlayerRemoteAction.EXIT_PLAYER,
+            -> handlePrioritizedBack()
+            PlayerRemoteAction.SEEK_BACK -> seekFromRemote(-SEEK_INCREMENT_MS)
+            PlayerRemoteAction.SEEK_FORWARD -> seekFromRemote(SEEK_INCREMENT_MS)
+            PlayerRemoteAction.PLAY_PAUSE -> if (isVod || canTimeshiftSeek) {
+                viewModel.controller.togglePlayPause()
+                showControls()
+            }
+            PlayerRemoteAction.PLAY -> if ((isVod || canTimeshiftSeek) && !snapshot.isPlaying) {
+                viewModel.controller.togglePlayPause()
+                showControls()
+            }
+            PlayerRemoteAction.PAUSE -> if ((isVod || canTimeshiftSeek) && snapshot.isPlaying) {
+                viewModel.controller.pause()
+                showControls()
+            }
+            PlayerRemoteAction.NEXT_CHANNEL -> if (contentType == PlayerContentType.LIVE) {
+                viewModel.nextLiveChannel()
+                showControls()
+            }
+            PlayerRemoteAction.PREVIOUS_CHANNEL -> if (contentType == PlayerContentType.LIVE) {
+                viewModel.previousLiveChannel()
+                showControls()
+            }
+        }
+    }
+
+    BackHandler(onBack = ::handlePrioritizedBack)
 
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -225,7 +297,7 @@ fun ChannelPlayerScreen(
         val keepVisible = activeSheet != null || scrubPositionMs != null || controlsLocked ||
             snapshot.status in setOf(PlaybackStatus.PAUSED, PlaybackStatus.ENDED, PlaybackStatus.FAILED)
         if (controlsVisible && !keepVisible) {
-            delay(CONTROL_AUTO_HIDE_MS)
+            delay(tvControlAutoHideDelayMs(isTelevision))
             controlsVisible = false
         }
     }
@@ -247,6 +319,23 @@ fun ChannelPlayerScreen(
         }
     }
 
+    LaunchedEffect(isTelevision, controlsVisible, activeSheet, snapshot.status, snapshot.error) {
+        if (!isTelevision || activeSheet != null) return@LaunchedEffect
+        when {
+            snapshot.error != null -> retryFocusRequester.requestFocus()
+            controlsVisible && (contentType != PlayerContentType.LIVE || snapshot.status != PlaybackStatus.BUFFERING) ->
+                playPauseFocusRequester.requestFocus()
+            else -> playerSurfaceFocusRequester.requestFocus()
+        }
+    }
+
+    LaunchedEffect(isTelevision) {
+        if (isTelevision && controlsLocked) {
+            controlsLocked = false
+            controlsVisible = true
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && !latestPictureInPicture) viewModel.onAppBackgrounded()
@@ -259,8 +348,38 @@ fun ChannelPlayerScreen(
         }
     }
 
+    val televisionInputModifier = if (isTelevision) {
+        Modifier
+            .focusRequester(playerSurfaceFocusRequester)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                val nativeEvent = event.nativeKeyEvent
+                if (
+                    nativeEvent.action == android.view.KeyEvent.ACTION_DOWN && controlsVisible &&
+                    nativeEvent.keyCode in TV_REMOTE_INTERACTION_KEYS
+                ) {
+                    autoHideToken++
+                }
+                TvRemoteActionMapper.map(
+                    keyCode = nativeEvent.keyCode,
+                    action = nativeEvent.action,
+                    repeatCount = nativeEvent.repeatCount,
+                    context = TvPlayerInputContext(
+                        controlsVisible = controlsVisible,
+                        menuOpen = activeSheet != null,
+                        seekAllowed = canSeek,
+                    ),
+                )?.let {
+                    handleRemoteAction(it)
+                    true
+                } ?: false
+            }
+    } else {
+        Modifier
+    }
     Box(
-        Modifier.fillMaxSize().background(Color.Black).onSizeChanged { playerSize = it },
+        Modifier.fillMaxSize().background(Color.Black).onSizeChanged { playerSize = it }
+            .then(televisionInputModifier),
     ) {
         AndroidView(
             factory = { viewContext ->
@@ -278,7 +397,35 @@ fun ChannelPlayerScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (!isInPictureInPicture && !controlsLocked && activeSheet == null) {
+        if (castState.isRemote || castState.isConnecting) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Column(
+                    Modifier.align(Alignment.Center).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.CastConnected,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(44.dp),
+                    )
+                    Text(
+                        if (castState.isConnecting) {
+                            stringResource(R.string.cast_connecting)
+                        } else {
+                            castState.deviceName?.let { stringResource(R.string.cast_playing_on_device, it) }
+                                ?: stringResource(R.string.cast_playing_remotely)
+                        },
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        if (!isTelevision && !isInPictureInPicture && !controlsLocked && activeSheet == null) {
             PlayerGestureLayer(
                 modifier = Modifier.fillMaxSize().windowInsetsPadding(
                     WindowInsets.systemGestures.only(
@@ -355,9 +502,11 @@ fun ChannelPlayerScreen(
                     title = title.orEmpty(),
                     contentType = contentType,
                     isFullscreen = isFullscreen,
-                    supportsPictureInPicture = supportsPictureInPicture,
+                    supportsPictureInPicture = supportsPictureInPicture && !isTelevision,
+                    showOrientationControl = !isTelevision,
                     playbackSpeed = snapshot.playbackSpeed,
                     isFavorite = isFavorite,
+                    isRemotePlayback = castState.isRemote,
                     epgNowNext = epgNowNext,
                     onBack = ::handleBack,
                     onPictureInPicture = onEnterPictureInPicture,
@@ -366,6 +515,7 @@ fun ChannelPlayerScreen(
                         showControls()
                     },
                     onToggleFavorite = viewModel::toggleFavorite,
+                    onStopCasting = viewModel.controller::stopCasting,
                     onFullscreen = {
                         showControls()
                         onFullscreenChange(
@@ -412,6 +562,7 @@ fun ChannelPlayerScreen(
                             showFeedback(GestureFeedback.Seek(SEEK_INCREMENT_MS))
                             showControls()
                         },
+                        playPauseFocusRequester = playPauseFocusRequester,
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
@@ -489,8 +640,26 @@ fun ChannelPlayerScreen(
                 httpResponseCode = error.httpResponseCode,
                 onRetry = viewModel::retryManually,
                 onBack = ::handleBack,
+                retryFocusRequester = retryFocusRequester,
                 modifier = Modifier.align(Alignment.Center),
             )
+        }
+
+
+        castState.errorMessage?.let { message ->
+            Surface(
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                    .padding(top = 72.dp),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.94f),
+            ) {
+                Text(
+                    message,
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
         }
     }
 
@@ -508,12 +677,14 @@ fun ChannelPlayerScreen(
             mediaInfo = snapshot.mediaInfo,
             multiviewAvailable = contentType == PlayerContentType.LIVE &&
                 multiviewEntry != null && onOpenMultiview != null,
+            showLockAction = !isTelevision,
             onDismiss = {
                 activeSheet = null
                 showControls()
             },
             onOpenSheet = { activeSheet = it },
             onLock = {
+                if (isTelevision) return@PlayerOptionsSheet
                 activeSheet = null
                 controlsLocked = true
                 controlsVisible = false
@@ -553,11 +724,6 @@ fun ChannelPlayerScreen(
             },
         )
     }
-    BackHandler(enabled = activeSheet != null) {
-        activeSheet = activeSheet?.backDestination()
-        showControls()
-    }
-
     resumePrompt?.let { prompt ->
         AlertDialog(
             onDismissRequest = ::handleBack,
@@ -704,13 +870,16 @@ private fun PlayerTopBar(
     contentType: PlayerContentType,
     isFullscreen: Boolean,
     supportsPictureInPicture: Boolean,
+    showOrientationControl: Boolean,
     playbackSpeed: Float,
     isFavorite: Boolean,
+    isRemotePlayback: Boolean,
     epgNowNext: EpgNowNext?,
     onBack: () -> Unit,
     onPictureInPicture: () -> Unit,
     onPlaybackSpeed: (Float) -> Unit,
     onToggleFavorite: () -> Unit,
+    onStopCasting: () -> Unit,
     onFullscreen: () -> Unit,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
@@ -722,7 +891,7 @@ private fun PlayerTopBar(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack) {
+        IconButton(onClick = onBack, modifier = Modifier.tvFocusVisual()) {
             Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back), tint = Color.White)
         }
         Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
@@ -779,7 +948,7 @@ private fun PlayerTopBar(
                 )
             }
         }
-        IconButton(onClick = onToggleFavorite) {
+        IconButton(onClick = onToggleFavorite, modifier = Modifier.tvFocusVisual()) {
             Icon(
                 if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
                 stringResource(if (isFavorite) R.string.remove_from_favorites else R.string.add_to_favorites),
@@ -787,9 +956,17 @@ private fun PlayerTopBar(
             )
         }
         if (contentType != PlayerContentType.LIVE) {
+            RecTvCastButton(Modifier.tvFocusVisual().size(48.dp))
+        }
+        if (isRemotePlayback) {
+            TextButton(onClick = onStopCasting, modifier = Modifier.tvFocusVisual()) {
+                Text(stringResource(R.string.stop_cast_playback), color = Color.White, maxLines = 1)
+            }
+        }
+        if (contentType != PlayerContentType.LIVE) {
             var speedMenuExpanded by remember { mutableStateOf(false) }
             Box {
-                TextButton(onClick = { speedMenuExpanded = true }) {
+                TextButton(onClick = { speedMenuExpanded = true }, modifier = Modifier.tvFocusVisual()) {
                     Text(
                         formatPlaybackSpeed(playbackSpeed),
                         color = Color.White,
@@ -808,13 +985,14 @@ private fun PlayerTopBar(
                                 onPlaybackSpeed(speed)
                                 speedMenuExpanded = false
                             },
+                            modifier = Modifier.tvFocusVisual(),
                         )
                     }
                 }
             }
         }
-        if (supportsPictureInPicture) {
-            IconButton(onClick = onPictureInPicture) {
+        if (supportsPictureInPicture && !isRemotePlayback) {
+            IconButton(onClick = onPictureInPicture, modifier = Modifier.tvFocusVisual()) {
                 Icon(
                     Icons.Outlined.PictureInPictureAlt,
                     stringResource(R.string.enter_picture_in_picture),
@@ -822,16 +1000,18 @@ private fun PlayerTopBar(
                 )
             }
         }
-        IconButton(onClick = onFullscreen) {
-            Icon(
-                Icons.Outlined.ScreenRotation,
-                stringResource(
-                    if (isFullscreen) R.string.return_to_portrait else R.string.switch_to_landscape,
-                ),
-                tint = Color.White,
-            )
+        if (showOrientationControl) {
+            IconButton(onClick = onFullscreen, modifier = Modifier.tvFocusVisual()) {
+                Icon(
+                    Icons.Outlined.ScreenRotation,
+                    stringResource(
+                        if (isFullscreen) R.string.return_to_portrait else R.string.switch_to_landscape,
+                    ),
+                    tint = Color.White,
+                )
+            }
         }
-        IconButton(onClick = onMore) {
+        IconButton(onClick = onMore, modifier = Modifier.tvFocusVisual()) {
             Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options), tint = Color.White)
         }
     }
@@ -845,16 +1025,20 @@ private fun PlayerCenterControls(
     onReplay: () -> Unit,
     onPlayPause: () -> Unit,
     onForward: () -> Unit,
+    playPauseFocusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
         if (showSeekShortcuts && canSeek) {
-            IconButton(onClick = onReplay, modifier = Modifier.size(56.dp)) {
+            IconButton(onClick = onReplay, modifier = Modifier.tvFocusVisual().size(56.dp)) {
                 Icon(Icons.Outlined.Replay10, stringResource(R.string.seek_back_10), tint = Color.White)
             }
         }
         Surface(shape = MaterialTheme.shapes.medium, color = Color.White.copy(alpha = 0.18f)) {
-            IconButton(onClick = onPlayPause, modifier = Modifier.size(68.dp)) {
+            IconButton(
+                onClick = onPlayPause,
+                modifier = Modifier.tvFocusVisual().focusRequester(playPauseFocusRequester).size(68.dp),
+            ) {
                 Icon(
                     if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                     stringResource(if (isPlaying) R.string.pause else R.string.play),
@@ -864,7 +1048,7 @@ private fun PlayerCenterControls(
             }
         }
         if (showSeekShortcuts && canSeek) {
-            IconButton(onClick = onForward, modifier = Modifier.size(56.dp)) {
+            IconButton(onClick = onForward, modifier = Modifier.tvFocusVisual().size(56.dp)) {
                 Icon(Icons.Outlined.Forward10, stringResource(R.string.seek_forward_10), tint = Color.White)
             }
         }
@@ -902,7 +1086,7 @@ private fun PlayerBottomControls(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                IconButton(onClick = onPreviousLive) {
+                IconButton(onClick = onPreviousLive, modifier = Modifier.tvFocusVisual()) {
                     Icon(
                         Icons.Outlined.SkipPrevious,
                         stringResource(R.string.previous_channel),
@@ -934,7 +1118,7 @@ private fun PlayerBottomControls(
                 } else {
                     Spacer(Modifier.size(1.dp))
                 }
-                IconButton(onClick = onNextLive) {
+                IconButton(onClick = onNextLive, modifier = Modifier.tvFocusVisual()) {
                     Icon(
                         Icons.Outlined.SkipNext,
                         stringResource(R.string.next_channel),
@@ -960,10 +1144,10 @@ private fun PlayerBottomControls(
                             liveTimeshift.windowEndMs.toFloat().coerceAtLeast(
                                 liveTimeshift.windowStartMs.toFloat() + 1f,
                             ),
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        modifier = Modifier.tvFocusVisual().weight(1f).padding(horizontal = 8.dp),
                     )
                     if (liveTimeshift.shouldShowGoLive) {
-                        TextButton(onClick = onGoLive) {
+                        TextButton(onClick = onGoLive, modifier = Modifier.tvFocusVisual()) {
                             Text(stringResource(R.string.return_to_live), color = Color.White)
                         }
                     } else {
@@ -985,19 +1169,27 @@ private fun PlayerBottomControls(
                     onValueChange = { onScrub(it.toLong()) },
                     onValueChangeFinished = onScrubFinished,
                     valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
-                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                    modifier = Modifier.tvFocusVisual().weight(1f).padding(horizontal = 10.dp),
                 )
                 Text(formatMediaTime(durationMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
             }
         }
         if (contentType == PlayerContentType.EPISODE && (previousEpisodeId != null || nextEpisodeId != null)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = onPreviousEpisode, enabled = previousEpisodeId != null) {
+                TextButton(
+                    onClick = onPreviousEpisode,
+                    enabled = previousEpisodeId != null,
+                    modifier = Modifier.tvFocusVisual(),
+                ) {
                     Icon(Icons.Outlined.SkipPrevious, stringResource(R.string.previous_episode))
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.previous_episode))
                 }
-                TextButton(onClick = onNextEpisode, enabled = nextEpisodeId != null) {
+                TextButton(
+                    onClick = onNextEpisode,
+                    enabled = nextEpisodeId != null,
+                    modifier = Modifier.tvFocusVisual(),
+                ) {
                     Text(stringResource(R.string.next_episode))
                     Spacer(Modifier.width(4.dp))
                     Icon(Icons.Outlined.SkipNext, stringResource(R.string.next_episode))
@@ -1021,6 +1213,7 @@ private fun PlayerOptionsSheet(
     textTracksEnabled: Boolean,
     mediaInfo: PlaybackMediaInfo,
     multiviewAvailable: Boolean,
+    showLockAction: Boolean,
     onDismiss: () -> Unit,
     onOpenSheet: (PlayerMenuPage) -> Unit,
     onLock: () -> Unit,
@@ -1078,7 +1271,9 @@ private fun PlayerOptionsSheet(
                             onOpenSheet(PlayerMenuPage.INFO)
                         }
                     }
-                    item { SheetAction(Icons.Outlined.Lock, stringResource(R.string.lock_controls), onLock) }
+                    if (showLockAction) {
+                        item { SheetAction(Icons.Outlined.Lock, stringResource(R.string.lock_controls), onLock) }
+                    }
                 }
             }
             PlayerMenuPage.AUDIO -> TrackSheet(
@@ -1149,12 +1344,14 @@ private fun SheetTitle(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (canNavigateBack) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, modifier = Modifier.tvFocusVisual()) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back))
             }
         }
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, stringResource(R.string.close)) }
+        IconButton(onClick = onClose, modifier = Modifier.tvFocusVisual()) {
+            Icon(Icons.Outlined.Close, stringResource(R.string.close))
+        }
     }
     HorizontalDivider()
 }
@@ -1164,7 +1361,7 @@ private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
     ListItem(
         headlineContent = { Text(label) },
         leadingContent = { Icon(icon, contentDescription = null) },
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.tvFocusVisual().clickable(onClick = onClick),
     )
 }
 
@@ -1283,7 +1480,7 @@ private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(label) },
         trailingContent = { RadioButton(selected = selected, onClick = null) },
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.tvFocusVisual().clickable(onClick = onClick),
     )
 }
 
@@ -1378,6 +1575,7 @@ private fun PlayerErrorOverlay(
     httpResponseCode: Int?,
     onRetry: () -> Unit,
     onBack: () -> Unit,
+    retryFocusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -1392,8 +1590,15 @@ private fun PlayerErrorOverlay(
                 Text(stringResource(R.string.technical_http_response_code, it), style = MaterialTheme.typography.bodySmall)
             }
             Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton(onClick = onBack) { Text(stringResource(R.string.return_back)) }
-                Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+                TextButton(onClick = onBack, modifier = Modifier.tvFocusVisual()) {
+                    Text(stringResource(R.string.return_back))
+                }
+                Button(
+                    onClick = onRetry,
+                    modifier = Modifier.tvFocusVisual().focusRequester(retryFocusRequester),
+                ) {
+                    Text(stringResource(R.string.retry))
+                }
             }
         }
     }
@@ -1469,9 +1674,25 @@ private sealed interface GestureFeedback {
     data class Brightness(val percent: Int) : GestureFeedback
 }
 
-private const val CONTROL_AUTO_HIDE_MS = 3_000L
 private const val POSITION_UPDATE_MS = 350L
 private const val GESTURE_FEEDBACK_MS = 850L
 private const val SEEK_INCREMENT_MS = 10_000L
 private const val GESTURE_THRESHOLD_DP = 20
 private const val TEMPORARY_PLAYBACK_SPEED = 2f
+
+private val TV_REMOTE_INTERACTION_KEYS = setOf(
+    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+    android.view.KeyEvent.KEYCODE_ENTER,
+    android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+    android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+    android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+    android.view.KeyEvent.KEYCODE_DPAD_UP,
+    android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+    android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+    android.view.KeyEvent.KEYCODE_MEDIA_PLAY,
+    android.view.KeyEvent.KEYCODE_MEDIA_PAUSE,
+    android.view.KeyEvent.KEYCODE_MEDIA_REWIND,
+    android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+    android.view.KeyEvent.KEYCODE_CHANNEL_UP,
+    android.view.KeyEvent.KEYCODE_CHANNEL_DOWN,
+)

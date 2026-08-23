@@ -11,6 +11,10 @@ import com.iptvplayerrec.data.xtream.XtreamApiClient
 import com.iptvplayerrec.playback.Media3PlayerController
 import com.iptvplayerrec.playback.PlayerController
 import com.iptvplayerrec.playback.timeshift.LocalTimeshiftSessionManager
+import com.iptvplayerrec.playback.cast.CastPlaybackManager
+import com.iptvplayerrec.playback.cast.AndroidCastLanAddressProvider
+import com.iptvplayerrec.playback.cast.AndroidCastRelayForegroundController
+import com.iptvplayerrec.playback.cast.CastLiveRelaySessionManager
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
@@ -53,12 +57,26 @@ class DefaultAppContainer(
         XtreamRepository(database, XtreamApiClient(playlistHttpClient), credentialCipher)
     }
 
-    override fun createPlayerController(): PlayerController =
-        Media3PlayerController(
+    private val castPlaybackManager: CastPlaybackManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        CastPlaybackManager(
             context = applicationContext,
-            localTimeshiftManager = LocalTimeshiftSessionManager(
+            liveRelayManager = CastLiveRelaySessionManager(
                 cacheDirectory = applicationContext.cacheDir,
                 httpClient = playlistHttpClient,
+                lanAddressProvider = AndroidCastLanAddressProvider(applicationContext),
+                foregroundController = AndroidCastRelayForegroundController(applicationContext),
+            ),
+        )
+    }
+
+    override fun createPlayerController(): PlayerController =
+        castPlaybackManager.wrap(
+            Media3PlayerController(
+                context = applicationContext,
+                localTimeshiftManager = LocalTimeshiftSessionManager(
+                    cacheDirectory = applicationContext.cacheDir,
+                    httpClient = playlistHttpClient,
+                ),
             ),
         )
 

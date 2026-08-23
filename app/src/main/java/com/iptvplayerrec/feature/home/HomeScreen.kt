@@ -38,13 +38,18 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -64,6 +69,9 @@ import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
 import com.iptvplayerrec.playback.LiveBrowseContext
 import com.iptvplayerrec.playback.WatchProgressPolicy
+import com.iptvplayerrec.ui.platform.DeviceFormFactor
+import com.iptvplayerrec.ui.platform.LocalDeviceFormFactor
+import com.iptvplayerrec.ui.platform.tvFocusVisual
 import kotlinx.coroutines.launch
 
 @Composable
@@ -75,6 +83,9 @@ fun HomeScreen(
     onShowAll: (CatalogEntryContext) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val formFactor = LocalDeviceFormFactor.current
+    var focusedItemKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var initialFocusAssigned by rememberSaveable { mutableStateOf(false) }
     val live by viewModel.liveItems.collectAsStateWithLifecycle()
     val favorites by viewModel.favoriteLiveItems.collectAsStateWithLifecycle()
     val movies by viewModel.movieItems.collectAsStateWithLifecycle()
@@ -108,6 +119,9 @@ fun HomeScreen(
                     items = continueWatching,
                     onOpen = onOpenContinueWatching,
                     onRemove = { pendingContinueWatchingRemoval = it },
+                    focusedKey = focusedItemKey,
+                    onFocused = { focusedItemKey = it },
+                    claimInitialFocus = { if (!initialFocusAssigned) { initialFocusAssigned = true; true } else false },
                 )
             }
         }
@@ -146,6 +160,9 @@ fun HomeScreen(
                         viewModel.removeRecentLiveChannel(channel)
                         scope.launch { snackbarHostState.showSnackbar(recentChannelRemovedMessage) }
                     },
+                    focusedKey = focusedItemKey,
+                    onFocused = { focusedItemKey = it },
+                    claimInitialFocus = { if (!initialFocusAssigned) { initialFocusAssigned = true; true } else false },
                 )
             }
         }
@@ -159,6 +176,9 @@ fun HomeScreen(
                     },
                     onOpen = { onOpenItem(it, LiveBrowseContext()) },
                     onFavorite = viewModel::toggleFavorite,
+                    focusedKey = focusedItemKey,
+                    onFocused = { focusedItemKey = it },
+                    claimInitialFocus = { if (!initialFocusAssigned) { initialFocusAssigned = true; true } else false },
                 )
             }
         }
@@ -172,6 +192,9 @@ fun HomeScreen(
                     },
                     onOpen = { onOpenItem(it, LiveBrowseContext(favorites = true)) },
                     onFavorite = viewModel::toggleFavorite,
+                    focusedKey = focusedItemKey,
+                    onFocused = { focusedItemKey = it },
+                    claimInitialFocus = { if (!initialFocusAssigned) { initialFocusAssigned = true; true } else false },
                 )
             }
         }
@@ -188,6 +211,9 @@ fun HomeScreen(
                     },
                     onOpen = { onOpenItem(it, null) },
                     onFavorite = viewModel::toggleFavorite,
+                    focusedKey = focusedItemKey,
+                    onFocused = { focusedItemKey = it },
+                    claimInitialFocus = { if (!initialFocusAssigned) { initialFocusAssigned = true; true } else false },
                 )
             }
         }
@@ -204,6 +230,9 @@ fun HomeScreen(
                     },
                     onOpen = { onOpenItem(it, null) },
                     onFavorite = viewModel::toggleFavorite,
+                    focusedKey = focusedItemKey,
+                    onFocused = { focusedItemKey = it },
+                    claimInitialFocus = { if (!initialFocusAssigned) { initialFocusAssigned = true; true } else false },
                 )
             }
         }
@@ -245,7 +274,12 @@ private fun ContinueWatchingSection(
     items: List<ContinueWatchingItem>,
     onOpen: (ContinueWatchingItem) -> Unit,
     onRemove: (ContinueWatchingItem) -> Unit,
+    focusedKey: String?,
+    onFocused: (String) -> Unit,
+    claimInitialFocus: () -> Boolean,
 ) {
+    val formFactor = LocalDeviceFormFactor.current
+    val posterWidth = if (formFactor == DeviceFormFactor.TELEVISION) 180.dp else AppDimensions.posterWidth
     Row(
         Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen),
         verticalAlignment = Alignment.CenterVertically,
@@ -262,7 +296,12 @@ private fun ContinueWatchingSection(
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.card),
     ) {
         items(items, key = { "continue-${it.contentType}-${it.contentId}" }) { item ->
-            Column(Modifier.width(AppDimensions.posterWidth).clickable { onOpen(item) }) {
+            val key = "continue-${item.contentType}-${item.contentId}"
+            Column(
+                homeFocusModifier(key, focusedKey, onFocused, claimInitialFocus)
+                    .width(posterWidth)
+                    .clickable { onOpen(item) },
+            ) {
                 Box {
                     MediaImage(
                         item.imageUrl,
@@ -270,7 +309,7 @@ private fun ContinueWatchingSection(
                         Modifier.fillMaxWidth().aspectRatio(0.68f),
                         ContentScale.Crop,
                     )
-                    IconButton(
+                    if (formFactor != DeviceFormFactor.TELEVISION) IconButton(
                         onClick = { onRemove(item) },
                         modifier = Modifier.align(Alignment.TopEnd),
                     ) {
@@ -323,7 +362,12 @@ private fun RecentLiveChannelsSection(
     items: List<RecentLiveChannelItem>,
     onOpen: (RecentLiveChannelItem) -> Unit,
     onRemove: (RecentLiveChannelItem) -> Unit,
+    focusedKey: String?,
+    onFocused: (String) -> Unit,
+    claimInitialFocus: () -> Boolean,
 ) {
+    val formFactor = LocalDeviceFormFactor.current
+    val cardWidth = if (formFactor == DeviceFormFactor.TELEVISION) 300.dp else 236.dp
     Row(
         Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen),
         verticalAlignment = Alignment.CenterVertically,
@@ -341,7 +385,8 @@ private fun RecentLiveChannelsSection(
     ) {
         items(items, key = { "recent-live-${it.channelKey}" }) { item ->
             Surface(
-                modifier = Modifier.width(236.dp).clickable { onOpen(item) },
+                modifier = homeFocusModifier("recent-live-${item.channelKey}", focusedKey, onFocused, claimInitialFocus)
+                    .width(cardWidth).clickable { onOpen(item) },
                 shape = RoundedCornerShape(AppDimensions.cardRadius),
                 color = MaterialTheme.colorScheme.surfaceVariant,
             ) {
@@ -355,7 +400,7 @@ private fun RecentLiveChannelsSection(
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    IconButton(onClick = { onRemove(item) }) {
+                    if (formFactor != DeviceFormFactor.TELEVISION) IconButton(onClick = { onRemove(item) }) {
                         Icon(
                             Icons.Outlined.Close,
                             contentDescription = stringResource(R.string.remove_from_history),
@@ -374,7 +419,12 @@ private fun LiveSection(
     onShowAll: () -> Unit,
     onOpen: (HomePreviewItem) -> Unit,
     onFavorite: (HomePreviewItem) -> Unit,
+    focusedKey: String?,
+    onFocused: (String) -> Unit,
+    claimInitialFocus: () -> Boolean,
 ) {
+    val formFactor = LocalDeviceFormFactor.current
+    val cardWidth = if (formFactor == DeviceFormFactor.TELEVISION) 300.dp else 236.dp
     HomeSectionHeader(title, onShowAll, { Icon(Icons.Outlined.LiveTv, contentDescription = null) })
     LazyRow(
         contentPadding = PaddingValues(horizontal = AppSpacing.screen),
@@ -382,7 +432,8 @@ private fun LiveSection(
     ) {
         items(items, key = { "live-${it.id}" }) { item ->
             Surface(
-                modifier = Modifier.width(236.dp).clickable { onOpen(item) },
+                modifier = homeFocusModifier("live-${item.id}", focusedKey, onFocused, claimInitialFocus)
+                    .width(cardWidth).clickable { onOpen(item) },
                 shape = RoundedCornerShape(AppDimensions.cardRadius),
                 color = MaterialTheme.colorScheme.surfaceVariant,
             ) {
@@ -396,7 +447,7 @@ private fun LiveSection(
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    FavoriteButton(item, onFavorite)
+                    if (formFactor != DeviceFormFactor.TELEVISION) FavoriteButton(item, onFavorite)
                 }
             }
         }
@@ -411,14 +462,22 @@ private fun PosterSection(
     onShowAll: () -> Unit,
     onOpen: (HomePreviewItem) -> Unit,
     onFavorite: (HomePreviewItem) -> Unit,
+    focusedKey: String?,
+    onFocused: (String) -> Unit,
+    claimInitialFocus: () -> Boolean,
 ) {
+    val formFactor = LocalDeviceFormFactor.current
+    val posterWidth = if (formFactor == DeviceFormFactor.TELEVISION) 180.dp else AppDimensions.posterWidth
     HomeSectionHeader(title, onShowAll, icon)
     LazyRow(
         contentPadding = PaddingValues(horizontal = AppSpacing.screen),
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.card),
     ) {
         items(items, key = { "poster-${it.id}" }) { item ->
-            Column(Modifier.width(AppDimensions.posterWidth).clickable { onOpen(item) }) {
+            Column(
+                homeFocusModifier("poster-${item.id}", focusedKey, onFocused, claimInitialFocus)
+                    .width(posterWidth).clickable { onOpen(item) },
+            ) {
                 Box {
                     MediaImage(
                         item.imageUrl,
@@ -426,7 +485,7 @@ private fun PosterSection(
                         Modifier.fillMaxWidth().aspectRatio(0.68f),
                         ContentScale.Crop,
                     )
-                    Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                    if (formFactor != DeviceFormFactor.TELEVISION) Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
                         FavoriteButton(item, onFavorite)
                     }
                 }
@@ -443,6 +502,24 @@ private fun PosterSection(
 }
 
 @Composable
+private fun homeFocusModifier(
+    key: String,
+    focusedKey: String?,
+    onFocused: (String) -> Unit,
+    claimInitialFocus: () -> Boolean,
+): Modifier {
+    if (LocalDeviceFormFactor.current != DeviceFormFactor.TELEVISION) return Modifier
+    val requester = remember(key) { FocusRequester() }
+    LaunchedEffect(key, focusedKey) {
+        if (focusedKey == key || (focusedKey == null && claimInitialFocus())) requester.requestFocus()
+    }
+    return Modifier
+        .focusRequester(requester)
+        .onFocusChanged { if (it.isFocused) onFocused(key) }
+        .tvFocusVisual()
+}
+
+@Composable
 private fun HomeSectionHeader(title: String, onShowAll: () -> Unit, icon: @Composable () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen),
@@ -451,7 +528,7 @@ private fun HomeSectionHeader(title: String, onShowAll: () -> Unit, icon: @Compo
         icon()
         Spacer(Modifier.width(8.dp))
         Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        TextButton(onClick = onShowAll) { Text(stringResource(R.string.show_all)) }
+        TextButton(onClick = onShowAll, modifier = Modifier.tvFocusVisual()) { Text(stringResource(R.string.show_all)) }
     }
 }
 

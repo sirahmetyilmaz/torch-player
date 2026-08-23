@@ -72,9 +72,12 @@ class RollingTimeshiftStore(
     private val readers = mutableMapOf<String, Int>()
     private val pendingEviction = mutableSetOf<String>()
     private val trackedSegments = mutableMapOf<String, TrackedSegment>()
+    private val segmentGenerations = mutableMapOf<String, Int>()
     private val removedFromPlaylistAt = mutableMapOf<String, Long>()
     private var activePlaylistSegments: Set<String> = emptySet()
     private var publishedPlaylist: ByteArray? = null
+    private var publishedPlaylistMetadata = RollingPlaylistMetadata.empty()
+    private var lastProducedSegmentIndex = -1
 
     val playlistFile: File get() = File(sessionDirectory, PLAYLIST_NAME)
     val leaseFile: File get() = File(sessionDirectory, LEASE_NAME)
@@ -92,8 +95,12 @@ class RollingTimeshiftStore(
         if (leaseFile.isFile) leaseFile.setLastModified(nowMs)
     }
 
-    fun playlistSnapshot(): ByteArray? = synchronized(lock) {
-        publishedPlaylist?.copyOf()
+    fun playlistSnapshot(): ByteArray? = playlistSnapshotWithMetadata()?.content
+
+    fun playlistSnapshotWithMetadata(): RollingPlaylistSnapshot? = synchronized(lock) {
+        publishedPlaylist?.copyOf()?.let { content ->
+            RollingPlaylistSnapshot(content, publishedPlaylistMetadata)
+        }
     }
 
     fun hasPlayablePlaylist(): Boolean {
@@ -119,7 +126,10 @@ class RollingTimeshiftStore(
         )
     }
 
-    fun refreshAndEvict(nowMs: Long = System.currentTimeMillis()): EvictionReport = synchronized(lock) {
+    fun refreshAndEvict(
+        nowMs: Long = System.currentTimeMillis(),
+        diagnosticUpstreamGeneration: Int? = null,
+    ): EvictionReport = synchronized(lock) {
         val playlist = playlistFile.takeIf(File::isFile)
             ?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
             ?.let(::parsePlaylist)
@@ -127,7 +137,17 @@ class RollingTimeshiftStore(
 
         val files = sessionDirectory.listFiles().orEmpty()
             .filter { it.isFile && SEGMENT_NAME.matches(it.name) }
+        files.map { file -> segmentNumber(file.name) }.filter { it != Int.MAX_VALUE }.maxOrNull()?.let { newest ->
+            lastProducedSegmentIndex = maxOf(lastProducedSegmentIndex, newest)
+        }
         files.forEach { file ->
+            if (
+                diagnosticUpstreamGeneration != null &&
+                file.name in playlist.segmentDurationsMs &&
+                file.name !in segmentGenerations
+            ) {
+                segmentGenerations[file.name] = diagnosticUpstreamGeneration
+            }
             val duration = playlist.segmentDurationsMs[file.name]
                 ?: trackedSegments[file.name]?.durationMs
                 ?: playlist.targetDurationMs
@@ -154,7 +174,24 @@ class RollingTimeshiftStore(
             if (removed !in removedFromPlaylistAt) removedFromPlaylistAt[removed] = nowMs
         }
         activePlaylistSegments.forEach(removedFromPlaylistAt::remove)
-        publishedPlaylist = buildPublishedPlaylist(playlist, publishedSegments).toByteArray(Charsets.UTF_8)
+        val nextPlaylist = buildPublishedPlaylist(playlist, publishedSegments).toByteArray(Charsets.UTF_8)
+        val playlistChanged = !nextPlaylist.contentEquals(publishedPlaylist)
+        if (playlistChanged) {
+            publishedPlaylist = nextPlaylist
+        }
+        publishedPlaylistMetadata = RollingPlaylistMetadata(
+            revision = publishedPlaylistMetadata.revision + if (playlistChanged) 1L else 0L,
+            mediaSequence = publishedSegments.keys.firstOrNull()?.let(::segmentNumber)
+                ?.takeIf { it != Int.MAX_VALUE }
+                ?: 0,
+            segmentCount = publishedSegments.size,
+            firstSegmentIndex = publishedSegments.keys.firstOrNull()?.let(::segmentNumber)
+                ?.takeIf { it != Int.MAX_VALUE },
+            lastSegmentIndex = publishedSegments.keys.lastOrNull()?.let(::segmentNumber)
+                ?.takeIf { it != Int.MAX_VALUE },
+            producerLastSegmentIndex = lastProducedSegmentIndex.takeIf { it >= 0 },
+            lastSegmentGeneration = publishedSegments.keys.lastOrNull()?.let(segmentGenerations::get),
+        )
 
         val deleted = mutableListOf<String>()
         val deferred = mutableListOf<String>()
@@ -176,6 +213,8 @@ class RollingTimeshiftStore(
 
     fun activeReaderCount(name: String): Int = synchronized(lock) { readers[name] ?: 0 }
 
+    fun segmentGeneration(name: String): Int? = synchronized(lock) { segmentGenerations[name] }
+
     fun deleteSessionDirectory(): Boolean = synchronized(lock) {
         if (readers.values.any { it > 0 }) return false
         deleteKnownSessionDirectory(sessionDirectory)
@@ -194,6 +233,7 @@ class RollingTimeshiftStore(
         val deleted = !file.exists() || file.delete()
         if (deleted) trackedSegments.remove(name)
         if (deleted) removedFromPlaylistAt.remove(name)
+        if (deleted) segmentGenerations.remove(name)
         return deleted
     }
 
@@ -208,6 +248,33 @@ class RollingTimeshiftStore(
         val deletedSegments: List<String>,
         val deferredSegments: List<String>,
     )
+
+    data class RollingPlaylistSnapshot(
+        val content: ByteArray,
+        val metadata: RollingPlaylistMetadata,
+    )
+
+    data class RollingPlaylistMetadata(
+        val revision: Long,
+        val mediaSequence: Int,
+        val segmentCount: Int,
+        val firstSegmentIndex: Int?,
+        val lastSegmentIndex: Int?,
+        val producerLastSegmentIndex: Int?,
+        val lastSegmentGeneration: Int? = null,
+    ) {
+        companion object {
+            fun empty() = RollingPlaylistMetadata(
+                revision = 0L,
+                mediaSequence = 0,
+                segmentCount = 0,
+                firstSegmentIndex = null,
+                lastSegmentIndex = null,
+                producerLastSegmentIndex = null,
+                lastSegmentGeneration = null,
+            )
+        }
+    }
 
     class SegmentReadLease internal constructor(
         input: InputStream,

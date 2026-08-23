@@ -57,6 +57,7 @@ import com.iptvplayerrec.feature.home.HomePreviewItem
 import com.iptvplayerrec.feature.home.HomeScreen
 import com.iptvplayerrec.feature.home.HomeViewModel
 import com.iptvplayerrec.playback.LiveBrowseContext
+import com.iptvplayerrec.ui.platform.tvFocusVisual
 
 enum class MainDestination {
     HOME,
@@ -129,7 +130,7 @@ fun LibraryHubScreen(
                     Box {
                         Surface(
                             onClick = { sourceMenuExpanded = true },
-                            modifier = Modifier.widthIn(max = 240.dp),
+                            modifier = Modifier.tvFocusVisual().widthIn(max = 240.dp),
                             shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                         ) {
@@ -208,6 +209,7 @@ fun LibraryHubScreen(
                             onClick = {
                                 openCatalog(CatalogEntryContext(profile.id, LibrarySection.LIVE, CatalogInitialFilter.All))
                             },
+                            modifier = Modifier.tvFocusVisual(),
                         ) {
                             Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.search))
                         }
@@ -218,6 +220,7 @@ fun LibraryHubScreen(
                             else xtreamViewModel?.refresh()
                         },
                         enabled = refreshState != RefreshUiState.Refreshing,
+                        modifier = Modifier.tvFocusVisual(),
                     ) {
                         if (refreshState == RefreshUiState.Refreshing) {
                             CircularProgressIndicator(
@@ -230,7 +233,7 @@ fun LibraryHubScreen(
                             Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.refresh))
                         }
                     }
-                    IconButton(onClick = onManageSources) {
+                    IconButton(onClick = onManageSources, modifier = Modifier.tvFocusVisual()) {
                         Icon(Icons.Outlined.ManageAccounts, contentDescription = stringResource(R.string.sources))
                     }
                 },
@@ -262,6 +265,7 @@ fun LibraryHubScreen(
                             )
                         },
                         label = { Text(destinationTitle(item)) },
+                        modifier = Modifier.tvFocusVisual(),
                     )
                 }
             }

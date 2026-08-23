@@ -57,6 +57,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import android.widget.Toast
+import com.iptvplayerrec.ui.platform.tvFocusVisual
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -125,12 +126,14 @@ fun SourceEditorScreen(
                     onClick = { viewModel.selectSourceType(SourceType.M3U) },
                     enabled = !isEditing && !state.isSaving,
                     label = { Text(stringResource(R.string.source_type_m3u)) },
+                    modifier = Modifier.tvFocusVisual(),
                 )
                 FilterChip(
                     selected = state.sourceType == SourceType.XTREAM,
                     onClick = { viewModel.selectSourceType(SourceType.XTREAM) },
                     enabled = !isEditing && !state.isSaving,
                     label = { Text(stringResource(R.string.source_type_xtream)) },
+                    modifier = Modifier.tvFocusVisual(),
                 )
             }
             OutlinedTextField(
@@ -139,7 +142,7 @@ fun SourceEditorScreen(
                 label = { Text(stringResource(R.string.source_name)) },
                 singleLine = true,
                 enabled = !state.isSaving,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.tvFocusVisual().fillMaxWidth(),
             )
             if (state.sourceType == SourceType.M3U) {
                 OutlinedTextField(
@@ -149,7 +152,7 @@ fun SourceEditorScreen(
                     placeholder = { Text(stringResource(R.string.m3u_url_example)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     enabled = !state.isSaving,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.tvFocusVisual().fillMaxWidth(),
                     minLines = 2,
                 )
             } else {
@@ -160,7 +163,7 @@ fun SourceEditorScreen(
                     placeholder = { Text(stringResource(R.string.server_address_example)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     enabled = !state.isSaving,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.tvFocusVisual().fillMaxWidth(),
                     singleLine = true,
                 )
                 OutlinedTextField(
@@ -168,7 +171,7 @@ fun SourceEditorScreen(
                     onValueChange = viewModel::updateUsername,
                     label = { Text(stringResource(R.string.username)) },
                     enabled = !state.isSaving,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.tvFocusVisual().fillMaxWidth(),
                     singleLine = true,
                 )
                 XtreamPasswordField(
@@ -201,7 +204,7 @@ fun SourceEditorScreen(
             Button(
                 onClick = { viewModel.saveAndRefresh(passwordDraft.value) },
                 enabled = !state.isSaving && !state.isLoading,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.tvFocusVisual().fillMaxWidth(),
             ) {
                 Text(
                     stringResource(

@@ -10,32 +10,43 @@ import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import com.iptvplayerrec.navigation.IptvAppNavigation
+import com.iptvplayerrec.ui.platform.DeviceFormFactor
+import com.iptvplayerrec.ui.platform.DeviceFormFactorDetector
+import com.iptvplayerrec.ui.platform.LocalDeviceFormFactor
+import com.iptvplayerrec.ui.platform.PlayerOrientationRequest
+import com.iptvplayerrec.ui.platform.playerOrientationRequest
+import com.iptvplayerrec.ui.platform.shouldSyncFullscreenFromDeviceOrientation
 import com.iptvplayerrec.ui.theme.IptvPlayerTheme
 
 class MainActivity : ComponentActivity() {
     private var isFullscreen by mutableStateOf(false)
     private var isInPictureInPicture by mutableStateOf(false)
+    private var deviceFormFactor by mutableStateOf(DeviceFormFactor.PHONE)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        deviceFormFactor = DeviceFormFactorDetector.fromConfiguration(resources.configuration)
         val container = (application as IptvPlayerApplication).appContainer
         setContent {
-            IptvPlayerTheme {
-                IptvAppNavigation(
-                    container = container,
-                    isFullscreen = isFullscreen,
-                    onFullscreenChange = ::updateFullscreenMode,
-                    supportsPictureInPicture = supportsPictureInPicture(),
-                    isInPictureInPicture = isInPictureInPicture,
-                    onEnterPictureInPicture = ::enterPlayerPictureInPicture,
-                    onPlayerExited = ::resetPlayerOrientation,
-                )
+            CompositionLocalProvider(LocalDeviceFormFactor provides deviceFormFactor) {
+                IptvPlayerTheme {
+                    IptvAppNavigation(
+                        container = container,
+                        isFullscreen = isFullscreen,
+                        onFullscreenChange = ::updateFullscreenMode,
+                        supportsPictureInPicture = supportsPictureInPicture(),
+                        isInPictureInPicture = isInPictureInPicture,
+                        onEnterPictureInPicture = ::enterPlayerPictureInPicture,
+                        onPlayerExited = ::resetPlayerOrientation,
+                    )
+                }
             }
         }
     }
@@ -50,7 +61,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+        deviceFormFactor = DeviceFormFactorDetector.fromConfiguration(newConfig)
+        if (
+            shouldSyncFullscreenFromDeviceOrientation(deviceFormFactor) &&
+            requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        ) {
             isFullscreen = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
             updateSystemBars(isFullscreen)
         }
@@ -73,17 +88,24 @@ class MainActivity : ComponentActivity() {
     private fun updateFullscreenMode(fullscreen: Boolean) {
         isFullscreen = fullscreen
         updateSystemBars(fullscreen)
-        requestedOrientation = if (fullscreen) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        }
+        requestedOrientationFor(deviceFormFactor, fullscreen)?.let { requestedOrientation = it }
+    }
+
+    private fun requestedOrientationFor(
+        formFactor: DeviceFormFactor,
+        fullscreen: Boolean,
+    ): Int? = when (playerOrientationRequest(formFactor, fullscreen)) {
+        PlayerOrientationRequest.SENSOR_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        PlayerOrientationRequest.SENSOR_PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        null -> null
     }
 
     private fun resetPlayerOrientation() {
         isFullscreen = false
         updateSystemBars(false)
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (deviceFormFactor == DeviceFormFactor.PHONE) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
     }
 
     private fun updateSystemBars(fullscreen: Boolean) {

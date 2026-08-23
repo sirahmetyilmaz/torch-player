@@ -82,6 +82,17 @@ fun assignMultiviewChannel(
     )
 }
 
+/** TV replacement may keep a different tile audible while focus/picker move independently. */
+fun preserveMultiviewActiveAudioTile(
+    previousState: MultiviewUiState,
+    assignedState: MultiviewUiState,
+    preserveActiveAudio: Boolean,
+): MultiviewUiState = if (preserveActiveAudio) {
+    assignedState.copy(activeAudioTileId = previousState.activeAudioTileId)
+} else {
+    assignedState
+}
+
 fun updateMultiviewTilePlayback(
     state: MultiviewUiState,
     tileId: Int,

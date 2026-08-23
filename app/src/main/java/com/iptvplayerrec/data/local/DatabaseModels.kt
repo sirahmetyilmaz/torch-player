@@ -86,6 +86,32 @@ data class ChannelUserStateEntity(
 )
 
 @Entity(
+    tableName = "recent_live_channels",
+    primaryKeys = ["profile_id", "channel_key"],
+    foreignKeys = [
+        ForeignKey(
+            entity = PlaylistProfileEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["profile_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index(value = ["profile_id", "last_watched_at"])],
+)
+data class RecentLiveChannelEntity(
+    @ColumnInfo(name = "profile_id") val profileId: Long,
+    @ColumnInfo(name = "channel_key") val channelKey: String,
+    @ColumnInfo(name = "last_watched_at") val lastWatchedAt: Long,
+)
+
+data class RecentLiveChannelItem(
+    @ColumnInfo(name = "content_id") val contentId: Long,
+    @ColumnInfo(name = "channel_key") val channelKey: String,
+    val name: String,
+    @ColumnInfo(name = "image_url") val imageUrl: String?,
+)
+
+@Entity(
     tableName = "channel_staging",
     primaryKeys = ["profile_id", "sync_generation", "provider_key"],
     foreignKeys = [

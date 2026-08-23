@@ -21,8 +21,8 @@ interface XtreamDao {
         """
         INSERT INTO content_user_states(
             profile_id, content_type, provider_content_id, is_favorite, updated_at,
-            position_ms, duration_ms, last_watched_at, is_completed
-        ) VALUES (:profileId, :contentType, :contentId, :favorite, :updatedAt, 0, NULL, NULL, 0)
+            position_ms, duration_ms, last_watched_at, is_completed, is_dismissed
+        ) VALUES (:profileId, :contentType, :contentId, :favorite, :updatedAt, 0, NULL, NULL, 0, 0)
         ON CONFLICT(profile_id, content_type, provider_content_id) DO UPDATE SET
             is_favorite = excluded.is_favorite,
             updated_at = excluded.updated_at
@@ -40,14 +40,15 @@ interface XtreamDao {
         """
         INSERT INTO content_user_states(
             profile_id, content_type, provider_content_id, is_favorite, updated_at,
-            position_ms, duration_ms, last_watched_at, is_completed
-        ) VALUES (:profileId, :contentType, :contentId, 0, :updatedAt, :positionMs, :durationMs, :lastWatchedAt, :completed)
+            position_ms, duration_ms, last_watched_at, is_completed, is_dismissed
+        ) VALUES (:profileId, :contentType, :contentId, 0, :updatedAt, :positionMs, :durationMs, :lastWatchedAt, :completed, 0)
         ON CONFLICT(profile_id, content_type, provider_content_id) DO UPDATE SET
             updated_at = excluded.updated_at,
             position_ms = excluded.position_ms,
             duration_ms = excluded.duration_ms,
             last_watched_at = excluded.last_watched_at,
-            is_completed = excluded.is_completed
+            is_completed = excluded.is_completed,
+            is_dismissed = 0
         """,
     )
     suspend fun saveWatchProgress(
@@ -64,7 +65,16 @@ interface XtreamDao {
     @Query(
         """
         UPDATE content_user_states
-        SET position_ms = 0, duration_ms = NULL, last_watched_at = NULL, is_completed = 0,
+        SET is_dismissed = 1, updated_at = :updatedAt
+        WHERE profile_id = :profileId AND content_type = :contentType AND provider_content_id = :contentId
+        """,
+    )
+    suspend fun dismissWatchProgress(profileId: Long, contentType: String, contentId: Long, updatedAt: Long)
+
+    @Query(
+        """
+        UPDATE content_user_states
+        SET position_ms = 0, duration_ms = NULL, last_watched_at = NULL, is_completed = 0, is_dismissed = 0,
             updated_at = :updatedAt
         WHERE profile_id = :profileId AND content_type = :contentType AND provider_content_id = :contentId
         """,
@@ -238,6 +248,19 @@ interface XtreamDao {
 
     @Query(
         """
+        SELECT l.provider_stream_id AS content_id, r.channel_key, l.name, l.stream_icon AS image_url
+        FROM recent_live_channels r
+        INNER JOIN xtream_live l
+          ON l.profile_id = r.profile_id AND CAST(l.provider_stream_id AS TEXT) = r.channel_key
+        WHERE r.profile_id = :profileId
+        ORDER BY r.last_watched_at DESC, r.channel_key DESC
+        LIMIT :limit
+        """,
+    )
+    fun observeRecentXtreamLiveChannels(profileId: Long, limit: Int): Flow<List<RecentLiveChannelItem>>
+
+    @Query(
+        """
         SELECT m.provider_stream_id, m.name, m.stream_icon, m.rating,
                COALESCE(u.is_favorite, 0) AS is_favorite,
                COALESCE(u.position_ms, 0) AS watch_position_ms,
@@ -326,7 +349,7 @@ interface XtreamDao {
         FROM content_user_states u
         INNER JOIN movies m ON m.profile_id = u.profile_id AND m.provider_stream_id = u.provider_content_id
         WHERE u.profile_id = :profileId AND u.content_type = 'MOVIE'
-          AND u.is_completed = 0 AND u.position_ms >= :minimumPosition
+          AND u.is_completed = 0 AND u.is_dismissed = 0 AND u.position_ms >= :minimumPosition
         UNION ALL
         SELECT 'EPISODE' AS content_type, e.provider_episode_id AS content_id, s.name AS title,
                e.title AS secondary_title, COALESCE(e.image, s.cover) AS image_url, e.season_number,
@@ -335,7 +358,7 @@ interface XtreamDao {
         INNER JOIN episodes e ON e.profile_id = u.profile_id AND e.provider_episode_id = u.provider_content_id
         INNER JOIN series s ON s.profile_id = e.profile_id AND s.provider_series_id = e.provider_series_id
         WHERE u.profile_id = :profileId AND u.content_type = 'EPISODE'
-          AND u.is_completed = 0 AND u.position_ms >= :minimumPosition
+          AND u.is_completed = 0 AND u.is_dismissed = 0 AND u.position_ms >= :minimumPosition
           AND e.provider_episode_id = (
               SELECT e2.provider_episode_id
               FROM content_user_states u2

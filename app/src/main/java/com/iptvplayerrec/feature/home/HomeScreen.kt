@@ -29,13 +29,20 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +56,7 @@ import coil3.compose.AsyncImage
 import com.iptvplayerrec.R
 import com.iptvplayerrec.data.local.SourceType
 import com.iptvplayerrec.data.local.ContinueWatchingItem
+import com.iptvplayerrec.data.local.RecentLiveChannelItem
 import com.iptvplayerrec.feature.library.CatalogEntryContext
 import com.iptvplayerrec.feature.library.HomeCatalogTarget
 import com.iptvplayerrec.feature.library.homeCatalogContext
@@ -56,6 +64,7 @@ import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
 import com.iptvplayerrec.playback.LiveBrowseContext
 import com.iptvplayerrec.playback.WatchProgressPolicy
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -71,12 +80,18 @@ fun HomeScreen(
     val movies by viewModel.movieItems.collectAsStateWithLifecycle()
     val series by viewModel.seriesItems.collectAsStateWithLifecycle()
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
+    val recentLiveChannels by viewModel.recentLiveChannels.collectAsStateWithLifecycle()
+    var pendingContinueWatchingRemoval by remember { mutableStateOf<ContinueWatchingItem?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val recentChannelRemovedMessage = stringResource(R.string.recent_channel_removed)
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = AppSpacing.section),
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.section),
-    ) {
+    Box(modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = AppSpacing.section),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.section),
+        ) {
         item {
             Column(Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.compact)) {
                 Text(stringResource(R.string.home_welcome), style = MaterialTheme.typography.headlineSmall)
@@ -92,7 +107,45 @@ fun HomeScreen(
                 ContinueWatchingSection(
                     items = continueWatching,
                     onOpen = onOpenContinueWatching,
-                    onRemove = viewModel::resetProgress,
+                    onRemove = { pendingContinueWatchingRemoval = it },
+                )
+            }
+        }
+        if (recentLiveChannels.isNotEmpty()) {
+            item {
+                RecentLiveChannelsSection(
+                    items = recentLiveChannels,
+                    onOpen = { channel ->
+                        onOpenItem(
+                            if (sourceType == SourceType.M3U) {
+                                HomePreviewItem.M3u(
+                                    com.iptvplayerrec.data.local.ChannelListItem(
+                                        id = channel.contentId,
+                                        providerKey = channel.channelKey,
+                                        name = channel.name,
+                                        groupName = null,
+                                        logoUrl = channel.imageUrl,
+                                        isFavorite = false,
+                                    ),
+                                    com.iptvplayerrec.data.m3u.ContentType.LIVE,
+                                )
+                            } else {
+                                HomePreviewItem.Live(
+                                    com.iptvplayerrec.data.local.XtreamLiveListItem(
+                                        providerStreamId = channel.contentId,
+                                        name = channel.name,
+                                        imageUrl = channel.imageUrl,
+                                        isFavorite = false,
+                                    ),
+                                )
+                            },
+                            LiveBrowseContext(),
+                        )
+                    },
+                    onRemove = { channel ->
+                        viewModel.removeRecentLiveChannel(channel)
+                        scope.launch { snackbarHostState.showSnackbar(recentChannelRemovedMessage) }
+                    },
                 )
             }
         }
@@ -154,11 +207,36 @@ fun HomeScreen(
                 )
             }
         }
-        if (continueWatching.isEmpty() && live.isEmpty() && movies.isEmpty() && series.isEmpty()) {
+        if (continueWatching.isEmpty() && recentLiveChannels.isEmpty() && live.isEmpty() && movies.isEmpty() && series.isEmpty()) {
             item {
                 HomeEmptyState(Modifier.fillParentMaxHeight(0.7f))
             }
         }
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+    pendingContinueWatchingRemoval?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingContinueWatchingRemoval = null },
+            title = { Text(stringResource(R.string.dismiss_continue_watching_title)) },
+            text = { Text(stringResource(R.string.dismiss_continue_watching_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.dismissContinueWatching(item)
+                        pendingContinueWatchingRemoval = null
+                    },
+                ) { Text(stringResource(R.string.remove)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingContinueWatchingRemoval = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 }
 
@@ -234,6 +312,55 @@ private fun ContinueWatchingSection(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentLiveChannelsSection(
+    items: List<RecentLiveChannelItem>,
+    onOpen: (RecentLiveChannelItem) -> Unit,
+    onRemove: (RecentLiveChannelItem) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.LiveTv, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            stringResource(R.string.recent_live_channels),
+            style = MaterialTheme.typography.titleLarge,
+        )
+    }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = AppSpacing.screen),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.card),
+    ) {
+        items(items, key = { "recent-live-${it.channelKey}" }) { item ->
+            Surface(
+                modifier = Modifier.width(236.dp).clickable { onOpen(item) },
+                shape = RoundedCornerShape(AppDimensions.cardRadius),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+            ) {
+                Row(Modifier.padding(AppSpacing.card), verticalAlignment = Alignment.CenterVertically) {
+                    MediaImage(item.imageUrl, item.name, Modifier.size(AppDimensions.liveLogo), ContentScale.Fit)
+                    Spacer(Modifier.width(AppSpacing.card))
+                    Text(
+                        item.name,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    IconButton(onClick = { onRemove(item) }) {
+                        Icon(
+                            Icons.Outlined.Close,
+                            contentDescription = stringResource(R.string.remove_from_history),
+                        )
+                    }
                 }
             }
         }

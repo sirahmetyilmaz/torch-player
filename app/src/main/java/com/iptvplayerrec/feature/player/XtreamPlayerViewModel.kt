@@ -175,6 +175,7 @@ class XtreamPlayerViewModel(
             favoriteIdentity.value = FavoriteIdentity(liveTarget.profileId, ContentType.LIVE, adjacent.providerStreamId)
             mutableTitle.value = playback.title
             mutableChannelChange.value = ChannelChangeUiState(adjacent.name, adjacent.streamIcon)
+            recordRecentLiveChannel(adjacent.providerStreamId)
             controller.play(playback.url)
             delay(CHANNEL_CHANGE_FEEDBACK_MS)
             if (generation == selectionGeneration) mutableChannelChange.value = null
@@ -208,7 +209,17 @@ class XtreamPlayerViewModel(
         playbackStarted = true
         pendingInitialSeekMs = startPositionMs.takeIf { it > 0L }
         recoveryManager.onMediaChanged()
+        if (target is XtreamPlaybackTarget.Live) {
+            recordRecentLiveChannel(currentLiveId.value ?: target.streamId)
+        }
         controller.play(playback.url)
+    }
+
+    private fun recordRecentLiveChannel(streamId: Long) {
+        val liveTarget = target as? XtreamPlaybackTarget.Live ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.recordRecentLiveChannel(liveTarget.profileId, streamId)
+        }
     }
 
     private fun applyPendingInitialSeek(snapshot: PlaybackSnapshot) {

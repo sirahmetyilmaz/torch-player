@@ -14,6 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -230,6 +231,38 @@ class PlaylistRepositoryDatabaseTest {
                 LiveChannelDirection.NEXT,
             ),
         )
+    }
+
+    @Test
+    fun `recent M3U live channels are ordered bounded profile scoped and removable`() = runBlocking {
+        val playlist = buildString {
+            appendLine("#EXTM3U")
+            (1..21).forEach { index ->
+                appendLine("#EXTINF:-1 group-title=\"Haber\",Kanal $index")
+                appendLine("http://stream.example/live/$index.ts")
+            }
+        }
+        server.enqueue(MockResponse().setBody(playlist))
+        val profileId = repository.addSource("Geçmiş", server.url("/recent.m3u").toString())
+        repository.refresh(profileId)
+
+        database.iptvDao().getChannels(profileId).forEach { channel ->
+            repository.recordRecentLiveChannel(profileId, channel.providerKey)
+            delay(2)
+        }
+        val recent = repository.observeRecentLiveChannels(profileId).first()
+        assertEquals(20, recent.size)
+        assertEquals("Kanal 9", recent.first().name)
+        assertTrue(recent.none { it.name == "Kanal 1" })
+
+        repository.removeRecentLiveChannel(profileId, recent.first().channelKey)
+        assertEquals(19, repository.observeRecentLiveChannels(profileId).first().size)
+        assertEquals(21, database.iptvDao().getChannels(profileId).size)
+
+        server.enqueue(MockResponse().setBody(initialPlaylist()))
+        val otherProfile = repository.addSource("Diğer", server.url("/recent-other.m3u").toString())
+        repository.refresh(otherProfile)
+        assertEquals(emptyList<String>(), repository.observeRecentLiveChannels(otherProfile).first().map { it.name })
     }
 
     @Test

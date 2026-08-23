@@ -13,6 +13,7 @@ import com.iptvplayerrec.data.local.ChannelStagingEntity
 import com.iptvplayerrec.data.local.ChannelUserStateEntity
 import com.iptvplayerrec.data.local.IptvDatabase
 import com.iptvplayerrec.data.local.PlaylistProfileEntity
+import com.iptvplayerrec.data.local.RecentLiveChannelEntity
 import com.iptvplayerrec.data.epg.EpgCacheWriter
 import com.iptvplayerrec.data.epg.EpgPolicy
 import com.iptvplayerrec.data.epg.EpgChannelMatcher
@@ -119,6 +120,22 @@ class PlaylistRepository(
     }
 
     fun observeChannelFavorite(channelId: Long): Flow<Boolean> = dao.observeChannelFavorite(channelId)
+
+    fun observeRecentLiveChannels(profileId: Long, limit: Int = RECENT_LIVE_LIMIT) =
+        dao.observeRecentM3uLiveChannels(profileId, limit.also { require(it in 1..RECENT_LIVE_LIMIT) })
+
+    suspend fun recordRecentLiveChannel(profileId: Long, providerKey: String) {
+        database.withTransaction {
+            dao.upsertRecentLiveChannel(
+                RecentLiveChannelEntity(profileId, providerKey, System.currentTimeMillis()),
+            )
+            dao.trimRecentLiveChannels(profileId, RECENT_LIVE_LIMIT)
+        }
+    }
+
+    suspend fun removeRecentLiveChannel(profileId: Long, providerKey: String) {
+        dao.deleteRecentLiveChannel(profileId, providerKey)
+    }
 
     fun observeChannelEpg(channelId: Long, nowMs: Long): Flow<EpgNowNext?> = flow {
         val channel = dao.getChannel(channelId)
@@ -398,6 +415,7 @@ class PlaylistRepository(
     companion object {
         const val DEFAULT_BATCH_SIZE = 2_000
         const val HOME_PREVIEW_LIMIT = 14
+        const val RECENT_LIVE_LIMIT = 20
         private const val HOME_FILTER_SENTINEL = "__home_filter_none__"
         private const val PLAYLIST_USER_AGENT = "IPTVPlayerRec/0.1"
         private const val LOG_TAG = "PlaylistRefresh"

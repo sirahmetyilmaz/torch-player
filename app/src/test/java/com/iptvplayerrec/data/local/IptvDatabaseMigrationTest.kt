@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class IptvDatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val databaseName = "migration-2-9.db"
+    private val databaseName = "migration-2-10.db"
 
     @After
     fun tearDown() {
@@ -26,7 +26,7 @@ class IptvDatabaseMigrationTest {
     }
 
     @Test
-    fun `version 2 migrates to 9 without losing M3U library or favorites`() = runBlocking {
+    fun `version 2 migrates to 10 without losing M3U library or favorites`() = runBlocking {
         createVersion2Database()
 
         val database = Room.databaseBuilder(context, IptvDatabase::class.java, databaseName)
@@ -38,12 +38,13 @@ class IptvDatabaseMigrationTest {
                 IptvDatabase.MIGRATION_6_7,
                 IptvDatabase.MIGRATION_7_8,
                 IptvDatabase.MIGRATION_8_9,
+                IptvDatabase.MIGRATION_9_10,
             )
             .allowMainThreadQueries()
             .build()
 
         val sqlite = database.openHelper.writableDatabase
-        assertEquals(9, sqlite.version)
+        assertEquals(10, sqlite.version)
         sqlite.query("SELECT profile_id FROM xtream_accounts LIMIT 1").close()
 
         val profile = requireNotNull(database.iptvDao().getProfile(1))
@@ -57,6 +58,14 @@ class IptvDatabaseMigrationTest {
         sqlite.query("SELECT is_favorite FROM channel_user_states WHERE profile_id = 1").use { cursor ->
             cursor.moveToFirst()
             assertEquals(1, cursor.getInt(0))
+        }
+        sqlite.query("SELECT COUNT(*) FROM content_user_states WHERE is_dismissed = 0").use { cursor ->
+            cursor.moveToFirst()
+            assertEquals(0, cursor.getInt(0))
+        }
+        sqlite.query("SELECT COUNT(*) FROM recent_live_channels").use { cursor ->
+            cursor.moveToFirst()
+            assertEquals(0, cursor.getInt(0))
         }
         sqlite.query("SELECT normalized_name FROM channels WHERE id = 1").use { cursor ->
             cursor.moveToFirst()
@@ -77,12 +86,13 @@ class IptvDatabaseMigrationTest {
                 IptvDatabase.MIGRATION_6_7,
                 IptvDatabase.MIGRATION_7_8,
                 IptvDatabase.MIGRATION_8_9,
+                IptvDatabase.MIGRATION_9_10,
             )
             .allowMainThreadQueries()
             .build()
         val sqlite = database.openHelper.writableDatabase
 
-        assertEquals(9, sqlite.version)
+        assertEquals(10, sqlite.version)
         listOf(
             "channels" to "sampiyon",
             "channel_staging" to "istanbul",
@@ -113,12 +123,13 @@ class IptvDatabaseMigrationTest {
                 IptvDatabase.MIGRATION_6_7,
                 IptvDatabase.MIGRATION_7_8,
                 IptvDatabase.MIGRATION_8_9,
+                IptvDatabase.MIGRATION_9_10,
             )
             .allowMainThreadQueries()
             .build()
         val sqlite = database.openHelper.writableDatabase
 
-        assertEquals(9, sqlite.version)
+        assertEquals(10, sqlite.version)
         sqlite.query(
             """SELECT is_favorite, position_ms, duration_ms, last_watched_at, is_completed
                 FROM content_user_states WHERE profile_id = 2 AND content_type = 'MOVIE'""",

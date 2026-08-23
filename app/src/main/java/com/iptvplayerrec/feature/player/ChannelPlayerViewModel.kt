@@ -13,6 +13,7 @@ import com.iptvplayerrec.playback.LiveBrowseContext
 import com.iptvplayerrec.playback.LiveChannelDirection
 import com.iptvplayerrec.playback.PlaybackRecoveryUiState
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -96,6 +97,7 @@ class ChannelPlayerViewModel(
             val selected = channel.filterNotNull().first()
             if (generation != selectionGeneration) return@launch
             recoveryManager.onMediaChanged()
+            recordRecentLiveChannel(selected)
             controller.play(selected.streamUrl)
         }
     }
@@ -122,6 +124,7 @@ class ChannelPlayerViewModel(
             recoveryManager.onMediaChanged()
             currentChannelId.value = adjacent.id
             mutableChannelChange.value = ChannelChangeUiState(adjacent.name, adjacent.logoUrl)
+            recordRecentLiveChannel(adjacent)
             controller.play(adjacent.streamUrl)
             delay(CHANNEL_CHANGE_FEEDBACK_MS)
             if (generation == selectionGeneration) mutableChannelChange.value = null
@@ -139,6 +142,13 @@ class ChannelPlayerViewModel(
         controller.release()
     }
 
+    private fun recordRecentLiveChannel(channel: ChannelEntity) {
+        if (channel.contentType !in LIVE_CONTENT_TYPES) return
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.recordRecentLiveChannel(channel.profileId, channel.providerKey)
+        }
+    }
+
     class Factory(
         private val controllerProvider: () -> PlayerController,
         private val repository: PlaylistRepository,
@@ -152,5 +162,6 @@ class ChannelPlayerViewModel(
 
     private companion object {
         const val CHANNEL_CHANGE_FEEDBACK_MS = 1_200L
+        val LIVE_CONTENT_TYPES = setOf("LIVE", "UNKNOWN")
     }
 }

@@ -7,6 +7,7 @@ import com.iptvplayerrec.data.local.ChannelListItem
 import com.iptvplayerrec.data.local.ContinueWatchingItem
 import com.iptvplayerrec.data.local.MovieListItem
 import com.iptvplayerrec.data.local.PlaylistProfileEntity
+import com.iptvplayerrec.data.local.RecentLiveChannelItem
 import com.iptvplayerrec.data.local.SeriesListItem
 import com.iptvplayerrec.data.local.SourceType
 import com.iptvplayerrec.data.local.XtreamLiveListItem
@@ -85,6 +86,10 @@ class HomeViewModel(
     } else {
         emptyFlow()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val recentLiveChannels: StateFlow<List<RecentLiveChannelItem>> = when (sourceType) {
+        SourceType.M3U -> playlistRepository.observeRecentLiveChannels(profileId)
+        SourceType.XTREAM -> xtreamRepository.observeRecentLiveChannels(profileId)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun toggleFavorite(item: HomePreviewItem) {
         viewModelScope.launch {
@@ -116,12 +121,21 @@ class HomeViewModel(
         }
     }
 
-    fun resetProgress(item: ContinueWatchingItem) {
+    fun dismissContinueWatching(item: ContinueWatchingItem) {
         val type = runCatching {
             com.iptvplayerrec.playback.WatchProgressContentType.valueOf(item.contentType)
         }.getOrNull() ?: return
         viewModelScope.launch {
-            xtreamRepository.resetWatchProgress(profileId, type, item.contentId)
+            xtreamRepository.dismissContinueWatching(profileId, type, item.contentId)
+        }
+    }
+
+    fun removeRecentLiveChannel(item: RecentLiveChannelItem) {
+        viewModelScope.launch {
+            when (sourceType) {
+                SourceType.M3U -> playlistRepository.removeRecentLiveChannel(profileId, item.channelKey)
+                SourceType.XTREAM -> xtreamRepository.removeRecentLiveChannel(profileId, item.contentId)
+            }
         }
     }
 

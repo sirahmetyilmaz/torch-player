@@ -235,6 +235,7 @@ data class ContentUserStateEntity(
     @ColumnInfo(name = "duration_ms") val durationMs: Long? = null,
     @ColumnInfo(name = "last_watched_at") val lastWatchedAt: Long? = null,
     @ColumnInfo(name = "is_completed") val isCompleted: Boolean = false,
+    @ColumnInfo(name = "is_dismissed") val isDismissed: Boolean = false,
 )
 
 data class XtreamCategoryItem(

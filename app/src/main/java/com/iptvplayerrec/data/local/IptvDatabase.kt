@@ -23,10 +23,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SeasonEntity::class,
         EpisodeEntity::class,
         ContentUserStateEntity::class,
+        RecentLiveChannelEntity::class,
         EpgProgramEntity::class,
         EpgProgramStagingEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class IptvDatabase : RoomDatabase() {
@@ -40,7 +41,7 @@ abstract class IptvDatabase : RoomDatabase() {
                 context.applicationContext,
                 IptvDatabase::class.java,
                 "iptv-library.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -148,6 +149,21 @@ abstract class IptvDatabase : RoomDatabase() {
         internal val MIGRATION_8_9 = object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE playlist_profiles ADD COLUMN epg_updated_at INTEGER")
+            }
+        }
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE content_user_states ADD COLUMN is_dismissed INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS recent_live_channels (" +
+                        "profile_id INTEGER NOT NULL, channel_key TEXT NOT NULL, last_watched_at INTEGER NOT NULL, " +
+                        "PRIMARY KEY(profile_id, channel_key), " +
+                        "FOREIGN KEY(profile_id) REFERENCES playlist_profiles(id) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_recent_live_channels_profile_id_last_watched_at " +
+                        "ON recent_live_channels(profile_id, last_watched_at)",
+                )
             }
         }
     }

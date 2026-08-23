@@ -12,6 +12,7 @@ import com.iptvplayerrec.data.local.MovieDetailEntity
 import com.iptvplayerrec.data.local.MovieEntity
 import com.iptvplayerrec.data.local.MovieListItem
 import com.iptvplayerrec.data.local.PlaylistProfileEntity
+import com.iptvplayerrec.data.local.RecentLiveChannelEntity
 import com.iptvplayerrec.data.local.SeasonEntity
 import com.iptvplayerrec.data.local.SeriesDetailCacheEntity
 import com.iptvplayerrec.data.local.SeriesEntity
@@ -391,6 +392,8 @@ class XtreamRepository(
             WatchProgressPolicy.MIN_MEANINGFUL_POSITION_MS,
             limit.also { require(it in 1..50) },
         )
+    fun observeRecentLiveChannels(profileId: Long, limit: Int = RECENT_LIVE_LIMIT) =
+        dao.observeRecentXtreamLiveChannels(profileId, limit.also { require(it in 1..RECENT_LIVE_LIMIT) })
     fun observeMovie(profileId: Long, streamId: Long) = dao.observeMovie(profileId, streamId)
     fun observeMovieDetail(profileId: Long, streamId: Long) = dao.observeMovieDetail(profileId, streamId)
     fun observeSeries(profileId: Long, seriesId: Long) = dao.observeSeries(profileId, seriesId)
@@ -473,6 +476,22 @@ class XtreamRepository(
 
     suspend fun resetWatchProgress(profileId: Long, type: WatchProgressContentType, contentId: Long) =
         dao.resetWatchProgress(profileId, type.name, contentId, System.currentTimeMillis())
+
+    suspend fun dismissContinueWatching(profileId: Long, type: WatchProgressContentType, contentId: Long) =
+        dao.dismissWatchProgress(profileId, type.name, contentId, System.currentTimeMillis())
+
+    suspend fun recordRecentLiveChannel(profileId: Long, streamId: Long) {
+        database.withTransaction {
+            profileDao.upsertRecentLiveChannel(
+                RecentLiveChannelEntity(profileId, streamId.toString(), System.currentTimeMillis()),
+            )
+            profileDao.trimRecentLiveChannels(profileId, RECENT_LIVE_LIMIT)
+        }
+    }
+
+    suspend fun removeRecentLiveChannel(profileId: Long, streamId: Long) {
+        profileDao.deleteRecentLiveChannel(profileId, streamId.toString())
+    }
 
     suspend fun livePlayback(profileId: Long, streamId: Long): XtreamPlayback {
         val profile = requireXtreamProfile(profileId)
@@ -598,6 +617,7 @@ class XtreamRepository(
 
     private companion object {
         const val HOME_PREVIEW_LIMIT = 14
+        const val RECENT_LIVE_LIMIT = 20
         const val HOME_FILTER_SENTINEL = "__home_filter_none__"
         val pagingConfig = PagingConfig(pageSize = 60, prefetchDistance = 20, enablePlaceholders = false)
     }

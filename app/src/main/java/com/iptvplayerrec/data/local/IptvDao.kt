@@ -262,4 +262,35 @@ interface IptvDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertUserState(state: ChannelUserStateEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecentLiveChannel(item: RecentLiveChannelEntity)
+
+    @Query(
+        """
+        DELETE FROM recent_live_channels
+        WHERE profile_id = :profileId AND channel_key NOT IN (
+            SELECT channel_key FROM recent_live_channels
+            WHERE profile_id = :profileId
+            ORDER BY last_watched_at DESC, channel_key DESC
+            LIMIT :limit
+        )
+        """,
+    )
+    suspend fun trimRecentLiveChannels(profileId: Long, limit: Int)
+
+    @Query("DELETE FROM recent_live_channels WHERE profile_id = :profileId AND channel_key = :channelKey")
+    suspend fun deleteRecentLiveChannel(profileId: Long, channelKey: String)
+
+    @Query(
+        """
+        SELECT c.id AS content_id, r.channel_key, c.name, c.logo_url AS image_url
+        FROM recent_live_channels r
+        INNER JOIN channels c ON c.profile_id = r.profile_id AND c.provider_key = r.channel_key
+        WHERE r.profile_id = :profileId AND c.content_type IN ('LIVE', 'UNKNOWN')
+        ORDER BY r.last_watched_at DESC, r.channel_key DESC
+        LIMIT :limit
+        """,
+    )
+    fun observeRecentM3uLiveChannels(profileId: Long, limit: Int): Flow<List<RecentLiveChannelItem>>
 }

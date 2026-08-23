@@ -240,6 +240,16 @@ class XtreamRepositoryDatabaseTest {
         )
         assertEquals(2, repository.observeContinueWatching(profileId, 10).first().size)
 
+        repository.dismissContinueWatching(profileId, WatchProgressContentType.MOVIE, 20)
+        assertEquals(1, repository.observeContinueWatching(profileId, 10).first().size)
+        assertTrue(
+            requireNotNull(
+                repository.observeWatchProgress(profileId, WatchProgressContentType.MOVIE, 20).first(),
+            ).isFavorite,
+        )
+        repository.saveWatchProgress(profileId, WatchProgressContentType.MOVIE, 20, 84_000L, 5_400_000L)
+        assertEquals(2, repository.observeContinueWatching(profileId, 10).first().size)
+
         val otherProfile = repository.addSource("Diğer", "http://other.example.test", "other", "pass")
         assertEquals(
             null,
@@ -248,7 +258,7 @@ class XtreamRepositoryDatabaseTest {
 
         repository.refresh(profileId) {}
         assertEquals(
-            42_000L,
+            84_000L,
             requireNotNull(
                 repository.observeWatchProgress(profileId, WatchProgressContentType.MOVIE, 20).first(),
             ).positionMs,
@@ -262,6 +272,25 @@ class XtreamRepositoryDatabaseTest {
         assertEquals(0L, reset.positionMs)
         assertFalse(reset.isCompleted)
         assertTrue(WatchProgressPolicy.isMeaningful(42_000L, 5_400_000L))
+    }
+
+    @Test
+    fun `recent Xtream live channels are profile scoped ordered and removable`() = runBlocking {
+        val profileId = repository.addSource("Geçmiş", "http://example.test", "user", "pass")
+        repository.refresh(profileId) {}
+
+        repository.recordRecentLiveChannel(profileId, 10)
+        repository.recordRecentLiveChannel(profileId, 10)
+        assertEquals(listOf(10L), repository.observeRecentLiveChannels(profileId).first().map { it.contentId })
+
+        repository.removeRecentLiveChannel(profileId, 10)
+        assertEquals(emptyList<Long>(), repository.observeRecentLiveChannels(profileId).first().map { it.contentId })
+        assertTrue(loadLive(profileId).isNotEmpty())
+
+        val otherProfile = repository.addSource("Diğer", "http://other.example.test", "other", "pass")
+        assertEquals(emptyList<Long>(), repository.observeRecentLiveChannels(otherProfile).first().map { it.contentId })
+        repository.recordRecentLiveChannel(profileId, 10)
+        assertEquals(listOf(10L), repository.observeRecentLiveChannels(profileId).first().map { it.contentId })
     }
 
     @Test

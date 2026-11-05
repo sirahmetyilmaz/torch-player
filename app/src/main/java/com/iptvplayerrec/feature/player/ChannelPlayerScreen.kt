@@ -179,6 +179,7 @@ fun ChannelPlayerScreen(
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
     val epgNowNext by viewModel.epgNowNext.collectAsStateWithLifecycle()
     val multiviewEntry by viewModel.multiviewEntry.collectAsStateWithLifecycle()
+    val currentLiveChannelId by viewModel.currentLiveChannelId.collectAsStateWithLifecycle()
     val castState by viewModel.controller.castState.collectAsStateWithLifecycle()
     val snapshot by viewModel.controller.snapshot.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -202,6 +203,7 @@ fun ChannelPlayerScreen(
     var controlsLocked by rememberSaveable { mutableStateOf(false) }
     var autoHideToken by rememberSaveable { mutableIntStateOf(0) }
     var activeSheet by remember { mutableStateOf<PlayerMenuPage?>(null) }
+    var channelListOpen by remember { mutableStateOf(false) }
     var selectedResizeMode by rememberSaveable { mutableStateOf(PlayerResizeMode.FIT) }
     var scrubPositionMs by remember { mutableStateOf<Long?>(null) }
     var gestureFeedback by remember { mutableStateOf<GestureFeedback?>(null) }
@@ -229,6 +231,7 @@ fun ChannelPlayerScreen(
 
     fun handlePrioritizedBack() {
         when {
+            channelListOpen -> channelListOpen = false
             activeSheet != null -> {
                 activeSheet = activeSheet?.backDestination()
                 showControls()
@@ -281,6 +284,10 @@ fun ChannelPlayerScreen(
                 viewModel.previousLiveChannel()
                 showControls()
             }
+            PlayerRemoteAction.OPEN_CHANNEL_LIST -> if (contentType == PlayerContentType.LIVE) {
+                controlsVisible = false
+                channelListOpen = true
+            }
         }
     }
 
@@ -319,8 +326,9 @@ fun ChannelPlayerScreen(
         }
     }
 
-    LaunchedEffect(isTelevision, controlsVisible, activeSheet, snapshot.status, snapshot.error) {
-        if (!isTelevision || activeSheet != null) return@LaunchedEffect
+    LaunchedEffect(isTelevision, controlsVisible, activeSheet, channelListOpen, snapshot.status, snapshot.error) {
+        // The channel list owns focus while open; buffering on a channel switch must not steal it.
+        if (!isTelevision || activeSheet != null || channelListOpen) return@LaunchedEffect
         when {
             snapshot.error != null -> retryFocusRequester.requestFocus()
             controlsVisible && (contentType != PlayerContentType.LIVE || snapshot.status != PlaybackStatus.BUFFERING) ->
@@ -366,8 +374,9 @@ fun ChannelPlayerScreen(
                     repeatCount = nativeEvent.repeatCount,
                     context = TvPlayerInputContext(
                         controlsVisible = controlsVisible,
-                        menuOpen = activeSheet != null,
+                        menuOpen = activeSheet != null || channelListOpen,
                         seekAllowed = canSeek,
+                        liveChannelNavigation = contentType == PlayerContentType.LIVE,
                     ),
                 )?.let {
                     handleRemoteAction(it)
@@ -645,6 +654,18 @@ fun ChannelPlayerScreen(
             )
         }
 
+        // Drawn above the error overlay so a failed channel can be left by picking another one.
+        if (isTelevision && channelListOpen && contentType == PlayerContentType.LIVE) {
+            TvChannelListOverlay(
+                channels = viewModel.liveChannelList,
+                currentChannelId = currentLiveChannelId,
+                onSelect = { id ->
+                    channelListOpen = false
+                    viewModel.selectLiveChannel(id)
+                },
+                modifier = Modifier.align(Alignment.CenterStart),
+            )
+        }
 
         castState.errorMessage?.let { message ->
             Surface(
@@ -955,7 +976,8 @@ private fun PlayerTopBar(
                 tint = Color.White,
             )
         }
-        if (contentType != PlayerContentType.LIVE) {
+        // The TV is a cast receiver, not a sender; Cast is not initialized there.
+        if (contentType != PlayerContentType.LIVE && LocalDeviceFormFactor.current != DeviceFormFactor.TELEVISION) {
             RecTvCastButton(Modifier.tvFocusVisual().size(48.dp))
         }
         if (isRemotePlayback) {

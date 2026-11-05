@@ -51,7 +51,7 @@ class DeviceFormFactorTest {
             tvFocusVisualState(DeviceFormFactor.PHONE, isFocused = true),
         )
         assertEquals(
-            TvFocusVisualState(scale = 1.025f, borderWidthDp = 2, borderAlpha = 1f),
+            TvFocusVisualState(scale = 1.06f, borderWidthDp = 3, borderAlpha = 1f),
             tvFocusVisualState(DeviceFormFactor.TELEVISION, isFocused = true),
         )
     }

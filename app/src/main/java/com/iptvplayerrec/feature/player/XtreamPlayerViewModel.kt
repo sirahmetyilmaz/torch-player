@@ -27,6 +27,11 @@ import com.iptvplayerrec.playback.cast.CastMediaMetadata
 import com.iptvplayerrec.playback.cast.CastMediaRequest
 import com.iptvplayerrec.playback.cast.CastProgressWriter
 import com.iptvplayerrec.playback.cast.castMimeType
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
+import androidx.paging.map
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -95,6 +100,19 @@ class XtreamPlayerViewModel(
     } else {
         MutableStateFlow<MultiviewChannelIdentity?>(null).asStateFlow()
     }
+    override val liveChannelList: Flow<PagingData<LiveChannelListEntry>> = if (target is XtreamPlaybackTarget.Live) {
+        repository.pagedLive(
+            profileId = target.profileId,
+            categoryId = liveContext.categoryKey,
+            search = "",
+            favorites = liveContext.favorites,
+        ).map { page ->
+            page.map { LiveChannelListEntry(it.providerStreamId, it.name, it.imageUrl, it.currentProgramTitle) }
+        }.cachedIn(viewModelScope)
+    } else {
+        emptyFlow()
+    }
+    override val currentLiveChannelId: StateFlow<Long?> = currentLiveId.asStateFlow()
     private var channelChangeJob: Job? = null
     private var selectionGeneration = 0L
     private val progressIdentity = target.progressIdentity()
@@ -187,25 +205,41 @@ class XtreamPlayerViewModel(
     private fun changeLiveChannel(direction: LiveChannelDirection) {
         val liveTarget = target as? XtreamPlaybackTarget.Live ?: return
         val currentId = currentLiveId.value ?: liveTarget.streamId
+        switchLiveChannel(liveTarget) {
+            repository.adjacentLive(liveTarget.profileId, currentId, liveContext, direction)
+                ?.let { it.providerStreamId to it.name.takeIf(String::isNotBlank) }
+        }
+    }
+
+    override fun selectLiveChannel(id: Long) {
+        val liveTarget = target as? XtreamPlaybackTarget.Live ?: return
+        if (id == (currentLiveId.value ?: liveTarget.streamId)) return
+        switchLiveChannel(liveTarget) { id to null }
+    }
+
+    /** [resolve] yields the stream id to play plus an optional display name for the overlay. */
+    private fun switchLiveChannel(
+        liveTarget: XtreamPlaybackTarget.Live,
+        resolve: suspend () -> Pair<Long, String?>?,
+    ) {
         val generation = ++selectionGeneration
         channelChangeJob?.cancel()
         channelChangeJob = viewModelScope.launch {
-            val adjacent = repository.adjacentLive(liveTarget.profileId, currentId, liveContext, direction)
-                ?: return@launch
-            val playback = repository.livePlayback(liveTarget.profileId, adjacent.providerStreamId)
+            val (streamId, name) = resolve() ?: return@launch
+            val playback = repository.livePlayback(liveTarget.profileId, streamId)
             if (generation != selectionGeneration) return@launch
             recoveryManager.onMediaChanged()
-            currentLiveId.value = adjacent.providerStreamId
-            favoriteIdentity.value = FavoriteIdentity(liveTarget.profileId, ContentType.LIVE, adjacent.providerStreamId)
+            currentLiveId.value = streamId
+            favoriteIdentity.value = FavoriteIdentity(liveTarget.profileId, ContentType.LIVE, streamId)
             mutableTitle.value = playback.title
-            mutableChannelChange.value = ChannelChangeUiState(adjacent.name, adjacent.streamIcon)
-            recordRecentLiveChannel(adjacent.providerStreamId)
-            configureCast(playback, adjacent.providerStreamId)
+            mutableChannelChange.value = ChannelChangeUiState(name ?: playback.title, playback.artworkUrl)
+            recordRecentLiveChannel(streamId)
+            configureCast(playback, streamId)
             controller.playLive(
                 LivePlaybackRequest(
                     url = playback.url,
                     profileId = liveTarget.profileId,
-                    channelId = adjacent.providerStreamId.toString(),
+                    channelId = streamId.toString(),
                     sourceType = LiveSourceType.XTREAM,
                     formatHint = liveStreamFormatHint(playback.containerExtension),
                 ),

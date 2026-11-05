@@ -4,7 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
@@ -26,6 +30,8 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -42,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +64,8 @@ import com.iptvplayerrec.feature.home.HomePreviewItem
 import com.iptvplayerrec.feature.home.HomeScreen
 import com.iptvplayerrec.feature.home.HomeViewModel
 import com.iptvplayerrec.playback.LiveBrowseContext
+import com.iptvplayerrec.ui.platform.DeviceFormFactor
+import com.iptvplayerrec.ui.platform.LocalDeviceFormFactor
 import com.iptvplayerrec.ui.platform.tvFocusVisual
 
 enum class MainDestination {
@@ -123,86 +132,155 @@ fun LibraryHubScreen(
         destination = MainDestination.HOME
     }
 
+    fun refresh() {
+        if (sourceType == SourceType.M3U) channelViewModel?.refresh()
+        else xtreamViewModel?.refresh()
+    }
+
+    fun selectDestination(item: MainDestination) {
+        if (item == MainDestination.HOME) {
+            destination = item
+        } else {
+            openCatalog(CatalogEntryContext(profile.id, item.toLibrarySection(), CatalogInitialFilter.All))
+        }
+    }
+
+    val sourceSelector: @Composable (compact: Boolean) -> Unit = { compact ->
+        SourceSelector(
+            profile = profile,
+            profiles = profiles,
+            sourceType = sourceType,
+            expanded = sourceMenuExpanded,
+            onExpandedChange = { sourceMenuExpanded = it },
+            onProfileSelected = onProfileSelected,
+            compact = compact,
+        )
+    }
+
+    val body: @Composable (Modifier) -> Unit = { bodyModifier ->
+        val stateKey = if (destination == MainDestination.HOME) {
+            destination.name
+        } else {
+            "${destination.name}-${entryContext.filter.stateKey()}"
+        }
+        stateHolder.SaveableStateProvider(stateKey) {
+            when (destination) {
+                MainDestination.HOME -> HomeScreen(
+                    viewModel = homeViewModel,
+                    sourceType = sourceType,
+                    onOpenItem = { item, liveContext ->
+                        when (item) {
+                            is HomePreviewItem.M3u -> onM3uSelected(item.id, liveContext ?: LiveBrowseContext())
+                            is HomePreviewItem.Live ->
+                                onXtreamLiveSelected(item.id, liveContext ?: LiveBrowseContext())
+                            is HomePreviewItem.Movie -> onMovieSelected(item.id)
+                            is HomePreviewItem.Series -> onSeriesSelected(item.id)
+                        }
+                    },
+                    onOpenContinueWatching = onContinueWatchingSelected,
+                    onShowAll = ::openCatalog,
+                    modifier = bodyModifier,
+                )
+                else -> {
+                    val section = destination.toLibrarySection()
+                    LaunchedEffect(entryContext, sourceType) {
+                        if (sourceType == SourceType.M3U) channelViewModel?.applyEntryContext(entryContext)
+                        else xtreamViewModel?.applyEntryContext(entryContext)
+                    }
+                    if (sourceType == SourceType.M3U) {
+                        requireNotNull(channelViewModel)
+                        ChannelLibraryScreen(
+                            viewModel = channelViewModel,
+                            section = section,
+                            onChannelSelected = onM3uSelected,
+                            modifier = bodyModifier,
+                        )
+                    } else {
+                        requireNotNull(xtreamViewModel)
+                        XtreamLibraryScreen(
+                            viewModel = xtreamViewModel,
+                            section = section,
+                            onLiveSelected = onXtreamLiveSelected,
+                            onMovieSelected = onMovieSelected,
+                            onSeriesSelected = onSeriesSelected,
+                            modifier = bodyModifier,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (LocalDeviceFormFactor.current == DeviceFormFactor.TELEVISION) {
+        // Ten-foot layout: a left navigation rail instead of phone top/bottom bars, so the
+        // full screen height is available for content and nothing is hidden under a bar.
+        // Surface (not a plain background) so text gets onBackground content color, as the
+        // phone Scaffold provides.
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Row(Modifier.fillMaxSize()) {
+            NavigationRail(
+                containerColor = MaterialTheme.colorScheme.surface,
+                header = {
+                    Box(Modifier.padding(top = 12.dp, bottom = 8.dp)) { sourceSelector(true) }
+                },
+            ) {
+                MainDestination.entries.forEach { item ->
+                    NavigationRailItem(
+                        selected = destination == item,
+                        onClick = { selectDestination(item) },
+                        icon = { Icon(destinationIcon(item), contentDescription = null) },
+                        label = { Text(destinationTitle(item), maxLines = 1) },
+                        modifier = Modifier.tvFocusVisual(),
+                    )
+                }
+                NavigationRailItem(
+                    selected = false,
+                    onClick = {
+                        openCatalog(CatalogEntryContext(profile.id, LibrarySection.LIVE, CatalogInitialFilter.All))
+                    },
+                    icon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    label = { Text(stringResource(R.string.search), maxLines = 1) },
+                    modifier = Modifier.tvFocusVisual(),
+                )
+                Spacer(Modifier.weight(1f))
+                NavigationRailItem(
+                    selected = false,
+                    onClick = { refresh() },
+                    enabled = refreshState != RefreshUiState.Refreshing,
+                    icon = {
+                        if (refreshState == RefreshUiState.Refreshing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp).semantics {
+                                    contentDescription = refreshingDescription
+                                },
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(Icons.Outlined.Refresh, contentDescription = null)
+                        }
+                    },
+                    label = { Text(stringResource(R.string.refresh), maxLines = 1) },
+                    modifier = Modifier.tvFocusVisual(),
+                )
+                NavigationRailItem(
+                    selected = false,
+                    onClick = onManageSources,
+                    icon = { Icon(Icons.Outlined.ManageAccounts, contentDescription = null) },
+                    label = { Text(stringResource(R.string.sources), maxLines = 1) },
+                    modifier = Modifier.tvFocusVisual().padding(bottom = 12.dp),
+                )
+            }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                body(Modifier.fillMaxSize())
+                SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
+            }
+        } }
+        return
+    }
+
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = {
-                    Box {
-                        Surface(
-                            onClick = { sourceMenuExpanded = true },
-                            modifier = Modifier.tvFocusVisual().widthIn(max = 240.dp),
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f, fill = false)) {
-                                    Text(
-                                        profile.name,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text(
-                                        stringResource(
-                                            if (sourceType == SourceType.XTREAM) {
-                                                R.string.source_type_xtream
-                                            } else {
-                                                R.string.source_type_m3u_short
-                                            },
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Icon(
-                                    Icons.Outlined.ArrowDropDown,
-                                    contentDescription = stringResource(R.string.change_source),
-                                )
-                            }
-                        }
-                        DropdownMenu(
-                            expanded = sourceMenuExpanded,
-                            onDismissRequest = { sourceMenuExpanded = false },
-                        ) {
-                            profiles.forEach { item ->
-                                DropdownMenuItem(
-                                    text = {
-                                        ListItem(
-                                            headlineContent = { Text(item.name) },
-                                            supportingContent = {
-                                                Text(
-                                                    stringResource(
-                                                        if (item.sourceType == SourceType.XTREAM.name) {
-                                                            R.string.source_type_xtream
-                                                        } else {
-                                                            R.string.source_type_m3u
-                                                        },
-                                                    ),
-                                                )
-                                            },
-                                            trailingContent = {
-                                                if (item.id == profile.id) {
-                                                    Text(
-                                                        stringResource(R.string.active_source),
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                    )
-                                                }
-                                            },
-                                        )
-                                    },
-                                    onClick = {
-                                        sourceMenuExpanded = false
-                                        if (item.id != profile.id) onProfileSelected(item.id)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                },
+                title = { sourceSelector(false) },
                 actions = {
                     if (destination == MainDestination.HOME) {
                         IconButton(
@@ -215,10 +293,7 @@ fun LibraryHubScreen(
                         }
                     }
                     IconButton(
-                        onClick = {
-                            if (sourceType == SourceType.M3U) channelViewModel?.refresh()
-                            else xtreamViewModel?.refresh()
-                        },
+                        onClick = { refresh() },
                         enabled = refreshState != RefreshUiState.Refreshing,
                         modifier = Modifier.tvFocusVisual(),
                     ) {
@@ -244,26 +319,8 @@ fun LibraryHubScreen(
                 MainDestination.entries.forEach { item ->
                     NavigationBarItem(
                         selected = destination == item,
-                        onClick = {
-                            if (item == MainDestination.HOME) {
-                                destination = item
-                            } else {
-                                openCatalog(
-                                    CatalogEntryContext(profile.id, item.toLibrarySection(), CatalogInitialFilter.All),
-                                )
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = when (item) {
-                                    MainDestination.HOME -> Icons.Outlined.Home
-                                    MainDestination.LIVE -> Icons.Outlined.LiveTv
-                                    MainDestination.MOVIES -> Icons.Outlined.Movie
-                                    MainDestination.SERIES -> Icons.Outlined.Tv
-                                },
-                                contentDescription = null,
-                            )
-                        },
+                        onClick = { selectDestination(item) },
+                        icon = { Icon(imageVector = destinationIcon(item), contentDescription = null) },
                         label = { Text(destinationTitle(item)) },
                         modifier = Modifier.tvFocusVisual(),
                     )
@@ -272,58 +329,123 @@ fun LibraryHubScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        val stateKey = if (destination == MainDestination.HOME) {
-            destination.name
-        } else {
-            "${destination.name}-${entryContext.filter.stateKey()}"
-        }
-        stateHolder.SaveableStateProvider(stateKey) {
-            when (destination) {
-                MainDestination.HOME -> HomeScreen(
-                    viewModel = homeViewModel,
-                    sourceType = sourceType,
-                    onOpenItem = { item, liveContext ->
-                        when (item) {
-                            is HomePreviewItem.M3u -> onM3uSelected(item.id, liveContext ?: LiveBrowseContext())
-                            is HomePreviewItem.Live ->
-                                onXtreamLiveSelected(item.id, liveContext ?: LiveBrowseContext())
-                            is HomePreviewItem.Movie -> onMovieSelected(item.id)
-                            is HomePreviewItem.Series -> onSeriesSelected(item.id)
-                        }
-                    },
-                    onOpenContinueWatching = onContinueWatchingSelected,
-                    onShowAll = ::openCatalog,
-                    modifier = Modifier.padding(padding),
-                )
-                else -> {
-                    val section = destination.toLibrarySection()
-                    LaunchedEffect(entryContext, sourceType) {
-                        if (sourceType == SourceType.M3U) channelViewModel?.applyEntryContext(entryContext)
-                        else xtreamViewModel?.applyEntryContext(entryContext)
-                    }
-                    if (sourceType == SourceType.M3U) {
-                        requireNotNull(channelViewModel)
-                        ChannelLibraryScreen(
-                            viewModel = channelViewModel,
-                            section = section,
-                            onChannelSelected = onM3uSelected,
-                            modifier = Modifier.padding(padding),
+        body(Modifier.padding(padding))
+    }
+}
+
+@Composable
+private fun SourceSelector(
+    profile: PlaylistProfileEntity,
+    profiles: List<PlaylistProfileEntity>,
+    sourceType: SourceType,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onProfileSelected: (Long) -> Unit,
+    compact: Boolean,
+) {
+    Box {
+        Surface(
+            onClick = { onExpandedChange(true) },
+            modifier = Modifier.tvFocusVisual().widthIn(max = if (compact) 72.dp else 240.dp),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        ) {
+            if (compact) {
+                // Rail header: the source initial plus a dropdown hint keeps the rail narrow.
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        profile.name.take(1).uppercase(),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        profile.name,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f, fill = false)) {
+                        Text(
+                            profile.name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
                         )
-                    } else {
-                        requireNotNull(xtreamViewModel)
-                        XtreamLibraryScreen(
-                            viewModel = xtreamViewModel,
-                            section = section,
-                            onLiveSelected = onXtreamLiveSelected,
-                            onMovieSelected = onMovieSelected,
-                            onSeriesSelected = onSeriesSelected,
-                            modifier = Modifier.padding(padding),
+                        Text(
+                            stringResource(
+                                if (sourceType == SourceType.XTREAM) {
+                                    R.string.source_type_xtream
+                                } else {
+                                    R.string.source_type_m3u_short
+                                },
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Icon(
+                        Icons.Outlined.ArrowDropDown,
+                        contentDescription = stringResource(R.string.change_source),
+                    )
                 }
             }
         }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { onExpandedChange(false) },
+        ) {
+            profiles.forEach { item ->
+                DropdownMenuItem(
+                    text = {
+                        ListItem(
+                            headlineContent = { Text(item.name) },
+                            supportingContent = {
+                                Text(
+                                    stringResource(
+                                        if (item.sourceType == SourceType.XTREAM.name) {
+                                            R.string.source_type_xtream
+                                        } else {
+                                            R.string.source_type_m3u
+                                        },
+                                    ),
+                                )
+                            },
+                            trailingContent = {
+                                if (item.id == profile.id) {
+                                    Text(
+                                        stringResource(R.string.active_source),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            },
+                        )
+                    },
+                    onClick = {
+                        onExpandedChange(false)
+                        if (item.id != profile.id) onProfileSelected(item.id)
+                    },
+                )
+            }
+        }
     }
+}
+
+private fun destinationIcon(destination: MainDestination): ImageVector = when (destination) {
+    MainDestination.HOME -> Icons.Outlined.Home
+    MainDestination.LIVE -> Icons.Outlined.LiveTv
+    MainDestination.MOVIES -> Icons.Outlined.Movie
+    MainDestination.SERIES -> Icons.Outlined.Tv
 }
 
 @Composable

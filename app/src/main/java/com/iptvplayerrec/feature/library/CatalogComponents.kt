@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,7 +38,53 @@ import coil3.compose.AsyncImage
 import com.iptvplayerrec.R
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
+import com.iptvplayerrec.ui.theme.TvDimensions
 import com.iptvplayerrec.ui.platform.tvFocusVisual
+
+/**
+ * Single-row catalog header for TV: the phone header, search field and filter rows would
+ * otherwise consume more than half of a 540dp-tall screen before any content is visible.
+ */
+@Composable
+internal fun TvCatalogToolbar(
+    icon: ImageVector,
+    title: String,
+    countText: String,
+    search: String,
+    searchLabel: String,
+    onSearchChange: (String) -> Unit,
+    chips: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AppSpacing.screen, vertical = AppSpacing.compact),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.card),
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Column {
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(
+                countText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        CatalogSearchField(
+            value = search,
+            label = searchLabel,
+            onValueChange = onSearchChange,
+            modifier = Modifier.widthIn(max = TvDimensions.searchFieldMaxWidth).weight(1f, fill = false),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.compact),
+            verticalAlignment = Alignment.CenterVertically,
+            content = chips,
+        )
+    }
+}
 
 @Composable
 internal fun CatalogSearchField(

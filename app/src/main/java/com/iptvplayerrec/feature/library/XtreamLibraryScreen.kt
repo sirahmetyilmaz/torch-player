@@ -53,6 +53,7 @@ import com.iptvplayerrec.feature.epg.formatEpgTime
 import com.iptvplayerrec.data.repository.XtreamSyncStage
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
+import com.iptvplayerrec.ui.theme.TvDimensions
 import com.iptvplayerrec.playback.LiveBrowseContext
 import com.iptvplayerrec.ui.platform.DeviceFormFactor
 import com.iptvplayerrec.ui.platform.LocalDeviceFormFactor
@@ -68,7 +69,8 @@ fun XtreamLibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     val formFactor = LocalDeviceFormFactor.current
-    val posterWidth = if (formFactor == DeviceFormFactor.TELEVISION) 180.dp else AppDimensions.posterWidth
+    val isTv = formFactor == DeviceFormFactor.TELEVISION
+    val posterWidth = if (isTv) TvDimensions.posterWidth else AppDimensions.posterWidth
     val category by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     val favoriteOnly by viewModel.favoriteOnly.collectAsStateWithLifecycle()
@@ -80,8 +82,41 @@ fun XtreamLibraryScreen(
     var categorySelectorOpen by rememberSaveable { mutableStateOf(false) }
     val liveContext = if (search.isBlank()) LiveBrowseContext(category, favoriteOnly) else LiveBrowseContext()
 
+    val selectedCategoryName = categories.firstOrNull { it.providerCategoryId == category }?.name
+
     Column(modifier.fillMaxSize()) {
-        Surface(
+        if (isTv) {
+            TvCatalogToolbar(
+                icon = sectionIcon(section),
+                title = sectionTitle(section),
+                countText = sectionCountText(section, count),
+                search = search,
+                searchLabel = sectionSearchLabel(section),
+                onSearchChange = viewModel::setSearch,
+            ) {
+                FilterChip(
+                    selected = !favoriteOnly && !recentlyAddedOnly && category == null,
+                    onClick = viewModel::selectAll,
+                    label = { Text(stringResource(R.string.all)) },
+                    modifier = Modifier.tvFocusVisual(),
+                )
+                FilterChip(
+                    selected = favoriteOnly,
+                    onClick = viewModel::selectFavorites,
+                    label = { Text(stringResource(R.string.favorites)) },
+                    modifier = Modifier.tvFocusVisual(),
+                )
+                if (section != LibrarySection.LIVE) {
+                    FilterChip(
+                        selected = recentlyAddedOnly,
+                        onClick = viewModel::selectRecentlyAdded,
+                        label = { Text(stringResource(R.string.recently_added)) },
+                        modifier = Modifier.tvFocusVisual(),
+                    )
+                }
+                CategoryFilterChip(selectedName = selectedCategoryName, onClick = { categorySelectorOpen = true })
+            }
+        } else Surface(
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.18f),
         ) {
             Column {

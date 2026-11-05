@@ -67,6 +67,7 @@ import com.iptvplayerrec.feature.library.HomeCatalogTarget
 import com.iptvplayerrec.feature.library.homeCatalogContext
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
+import com.iptvplayerrec.ui.theme.TvDimensions
 import com.iptvplayerrec.playback.LiveBrowseContext
 import com.iptvplayerrec.playback.WatchProgressPolicy
 import com.iptvplayerrec.ui.platform.DeviceFormFactor
@@ -97,13 +98,16 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val recentChannelRemovedMessage = stringResource(R.string.recent_channel_removed)
 
+    val isTv = formFactor == DeviceFormFactor.TELEVISION
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = AppSpacing.section),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.section),
+            // TV: top padding leaves room for the focus scale; the welcome copy is omitted so
+            // the first content row is visible immediately.
+            contentPadding = PaddingValues(top = if (isTv) 20.dp else 0.dp, bottom = AppSpacing.section),
+            verticalArrangement = Arrangement.spacedBy(if (isTv) 18.dp else AppSpacing.section),
         ) {
-        item {
+        if (!isTv) item {
             Column(Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.compact)) {
                 Text(stringResource(R.string.home_welcome), style = MaterialTheme.typography.headlineSmall)
                 Text(
@@ -279,7 +283,7 @@ private fun ContinueWatchingSection(
     claimInitialFocus: () -> Boolean,
 ) {
     val formFactor = LocalDeviceFormFactor.current
-    val posterWidth = if (formFactor == DeviceFormFactor.TELEVISION) 180.dp else AppDimensions.posterWidth
+    val posterWidth = if (formFactor == DeviceFormFactor.TELEVISION) TvDimensions.posterWidth else AppDimensions.posterWidth
     Row(
         Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen),
         verticalAlignment = Alignment.CenterVertically,
@@ -367,7 +371,8 @@ private fun RecentLiveChannelsSection(
     claimInitialFocus: () -> Boolean,
 ) {
     val formFactor = LocalDeviceFormFactor.current
-    val cardWidth = if (formFactor == DeviceFormFactor.TELEVISION) 300.dp else 236.dp
+    val cardWidth = if (formFactor == DeviceFormFactor.TELEVISION) TvDimensions.liveCardWidth else 236.dp
+    val logoSize = if (formFactor == DeviceFormFactor.TELEVISION) TvDimensions.liveLogo else AppDimensions.liveLogo
     Row(
         Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen),
         verticalAlignment = Alignment.CenterVertically,
@@ -391,7 +396,7 @@ private fun RecentLiveChannelsSection(
                 color = MaterialTheme.colorScheme.surfaceVariant,
             ) {
                 Row(Modifier.padding(AppSpacing.card), verticalAlignment = Alignment.CenterVertically) {
-                    MediaImage(item.imageUrl, item.name, Modifier.size(AppDimensions.liveLogo), ContentScale.Fit)
+                    MediaImage(item.imageUrl, item.name, Modifier.size(logoSize), ContentScale.Fit)
                     Spacer(Modifier.width(AppSpacing.card))
                     Text(
                         item.name,
@@ -424,7 +429,8 @@ private fun LiveSection(
     claimInitialFocus: () -> Boolean,
 ) {
     val formFactor = LocalDeviceFormFactor.current
-    val cardWidth = if (formFactor == DeviceFormFactor.TELEVISION) 300.dp else 236.dp
+    val cardWidth = if (formFactor == DeviceFormFactor.TELEVISION) TvDimensions.liveCardWidth else 236.dp
+    val logoSize = if (formFactor == DeviceFormFactor.TELEVISION) TvDimensions.liveLogo else AppDimensions.liveLogo
     HomeSectionHeader(title, onShowAll, { Icon(Icons.Outlined.LiveTv, contentDescription = null) })
     LazyRow(
         contentPadding = PaddingValues(horizontal = AppSpacing.screen),
@@ -438,7 +444,7 @@ private fun LiveSection(
                 color = MaterialTheme.colorScheme.surfaceVariant,
             ) {
                 Row(Modifier.padding(AppSpacing.card), verticalAlignment = Alignment.CenterVertically) {
-                    MediaImage(item.imageUrl, item.name, Modifier.size(AppDimensions.liveLogo), ContentScale.Fit)
+                    MediaImage(item.imageUrl, item.name, Modifier.size(logoSize), ContentScale.Fit)
                     Spacer(Modifier.width(AppSpacing.card))
                     Text(
                         item.name,
@@ -467,7 +473,7 @@ private fun PosterSection(
     claimInitialFocus: () -> Boolean,
 ) {
     val formFactor = LocalDeviceFormFactor.current
-    val posterWidth = if (formFactor == DeviceFormFactor.TELEVISION) 180.dp else AppDimensions.posterWidth
+    val posterWidth = if (formFactor == DeviceFormFactor.TELEVISION) TvDimensions.posterWidth else AppDimensions.posterWidth
     HomeSectionHeader(title, onShowAll, icon)
     LazyRow(
         contentPadding = PaddingValues(horizontal = AppSpacing.screen),

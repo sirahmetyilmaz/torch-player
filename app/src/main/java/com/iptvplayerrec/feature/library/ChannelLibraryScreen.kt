@@ -54,6 +54,7 @@ import com.iptvplayerrec.data.repository.PlaylistSyncState
 import com.iptvplayerrec.feature.source.syncStageText
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
+import com.iptvplayerrec.ui.theme.TvDimensions
 import com.iptvplayerrec.playback.LiveBrowseContext
 import com.iptvplayerrec.ui.platform.DeviceFormFactor
 import com.iptvplayerrec.ui.platform.LocalDeviceFormFactor
@@ -67,7 +68,8 @@ fun ChannelLibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     val formFactor = LocalDeviceFormFactor.current
-    val posterWidth = if (formFactor == DeviceFormFactor.TELEVISION) 180.dp else AppDimensions.posterWidth
+    val isTv = formFactor == DeviceFormFactor.TELEVISION
+    val posterWidth = if (isTv) TvDimensions.posterWidth else AppDimensions.posterWidth
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
@@ -83,7 +85,42 @@ fun ChannelLibraryScreen(
     }
 
     Column(modifier.fillMaxSize()) {
-        Surface(
+        if (isTv) {
+            val selectedName = categories.firstOrNull { it.name == selectedCategory }?.name
+            TvCatalogToolbar(
+                icon = sectionIcon(section),
+                title = sectionTitle(section),
+                countText = sectionCountText(section, contentCount),
+                search = search,
+                searchLabel = sectionSearchLabel(section),
+                onSearchChange = viewModel::setSearch,
+            ) {
+                FilterChip(
+                    selected = !favoriteOnly && selectedCategory == null,
+                    onClick = viewModel::selectAll,
+                    label = { Text(stringResource(R.string.all)) },
+                    modifier = Modifier.tvFocusVisual(),
+                )
+                FilterChip(
+                    selected = favoriteOnly,
+                    onClick = viewModel::selectFavorites,
+                    label = { Text(stringResource(R.string.favorites)) },
+                    modifier = Modifier.tvFocusVisual(),
+                )
+                FilterChip(
+                    selected = selectedName != null,
+                    onClick = { categorySelectorOpen = true },
+                    modifier = Modifier.tvFocusVisual().widthIn(max = 180.dp),
+                    label = {
+                        Text(
+                            selectedName ?: stringResource(R.string.categories),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+            }
+        } else Surface(
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.18f),
         ) {
             Column {

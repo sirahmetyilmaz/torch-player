@@ -15,6 +15,8 @@ import com.iptvplayerrec.playback.cast.CastPlaybackManager
 import com.iptvplayerrec.playback.cast.AndroidCastLanAddressProvider
 import com.iptvplayerrec.playback.cast.AndroidCastRelayForegroundController
 import com.iptvplayerrec.playback.cast.CastLiveRelaySessionManager
+import com.iptvplayerrec.ui.platform.DeviceFormFactor
+import com.iptvplayerrec.ui.platform.DeviceFormFactorDetector
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
@@ -69,16 +71,21 @@ class DefaultAppContainer(
         )
     }
 
-    override fun createPlayerController(): PlayerController =
-        castPlaybackManager.wrap(
-            Media3PlayerController(
-                context = applicationContext,
-                localTimeshiftManager = LocalTimeshiftSessionManager(
-                    cacheDirectory = applicationContext.cacheDir,
-                    httpClient = playlistHttpClient,
-                ),
+    private val isTelevision: Boolean
+        get() = DeviceFormFactorDetector.fromConfiguration(applicationContext.resources.configuration) ==
+            DeviceFormFactor.TELEVISION
+
+    override fun createPlayerController(): PlayerController {
+        val local = Media3PlayerController(
+            context = applicationContext,
+            localTimeshiftManager = LocalTimeshiftSessionManager(
+                cacheDirectory = applicationContext.cacheDir,
+                httpClient = playlistHttpClient,
             ),
         )
+        // Cast is not initialized on TV (see IptvPlayerApplication), so no cast wrapper there.
+        return if (isTelevision) local else castPlaybackManager.wrap(local)
+    }
 
     override fun createDirectPlayerController(): PlayerController =
         Media3PlayerController(context = applicationContext)

@@ -20,7 +20,13 @@ import com.iptvplayerrec.playback.cast.CastContentType
 import com.iptvplayerrec.playback.cast.CastMediaMetadata
 import com.iptvplayerrec.playback.cast.CastMediaRequest
 import com.iptvplayerrec.playback.cast.castMimeType
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
+import androidx.paging.map
+import com.iptvplayerrec.data.m3u.ContentType
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -48,8 +54,12 @@ interface PlayerScreenViewModel {
     val isFavorite: StateFlow<Boolean>
     val epgNowNext: StateFlow<EpgNowNext?>
     val multiviewEntry: StateFlow<MultiviewChannelIdentity?>
+    /** Live channels of the browse context playback was started from (empty for VOD). */
+    val liveChannelList: Flow<PagingData<LiveChannelListEntry>>
+    val currentLiveChannelId: StateFlow<Long?>
     fun previousLiveChannel()
     fun nextLiveChannel()
+    fun selectLiveChannel(id: Long)
     fun onUserSeek()
     fun retryManually()
     fun toggleFavorite()
@@ -102,6 +112,23 @@ class ChannelPlayerViewModel(
             MultiviewChannelIdentity(it.profileId, LiveSourceType.M3U, it.id)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    override val liveChannelList: Flow<PagingData<LiveChannelListEntry>> = channel.filterNotNull()
+        .map { it.profileId }
+        .distinctUntilChanged()
+        .flatMapLatest { profileId ->
+            repository.pagedChannels(
+                profileId = profileId,
+                contentType = ContentType.LIVE,
+                category = liveContext.categoryKey,
+                search = "",
+                favoriteOnly = liveContext.favorites,
+            )
+        }
+        .map { page ->
+            page.map { LiveChannelListEntry(it.id, it.name, it.logoUrl, it.currentProgramTitle) }
+        }
+        .cachedIn(viewModelScope)
+    override val currentLiveChannelId: StateFlow<Long?> = currentChannelId.asStateFlow()
     private var channelChangeJob: Job? = null
     private var selectionGeneration = 0L
 
@@ -127,13 +154,20 @@ class ChannelPlayerViewModel(
         }
     }
 
-    private fun changeLiveChannel(direction: LiveChannelDirection) {
+    private fun changeLiveChannel(direction: LiveChannelDirection) =
+        switchLiveChannel { repository.adjacentLiveChannel(currentChannelId.value, liveContext, direction) }
+
+    override fun selectLiveChannel(id: Long) {
+        if (id == currentChannelId.value) return
+        switchLiveChannel { repository.getChannel(id) }
+    }
+
+    private fun switchLiveChannel(resolve: suspend () -> ChannelEntity?) {
         if (contentType.value != PlayerContentType.LIVE) return
         val generation = ++selectionGeneration
         channelChangeJob?.cancel()
         channelChangeJob = viewModelScope.launch {
-            val adjacent = repository.adjacentLiveChannel(currentChannelId.value, liveContext, direction)
-                ?: return@launch
+            val adjacent = resolve() ?: return@launch
             if (generation != selectionGeneration) return@launch
             recoveryManager.onMediaChanged()
             currentChannelId.value = adjacent.id

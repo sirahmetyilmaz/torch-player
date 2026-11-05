@@ -11,8 +11,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 
 data class TvFocusVisualState(
     val scale: Float,
@@ -29,9 +31,10 @@ fun tvFocusVisualState(
         borderWidthDp = 0,
         borderAlpha = 0f,
     )
+    // Viewed from a couch: the focused item must be obvious at a glance.
     isFocused -> TvFocusVisualState(
-        scale = 1.025f,
-        borderWidthDp = 2,
+        scale = 1.06f,
+        borderWidthDp = 3,
         borderAlpha = 1f,
     )
     else -> TvFocusVisualState(
@@ -59,9 +62,10 @@ fun Modifier.tvFocusVisual(
             scaleX = visualState.scale
             scaleY = visualState.scale
         }
+        .zIndex(if (isFocused) 1f else 0f)
         .border(
             width = visualState.borderWidthDp.dp,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = visualState.borderAlpha),
+            color = Color.White.copy(alpha = visualState.borderAlpha),
             shape = RoundedCornerShape(12.dp),
         )
 }

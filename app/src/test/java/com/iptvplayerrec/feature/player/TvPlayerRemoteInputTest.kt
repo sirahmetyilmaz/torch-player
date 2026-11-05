@@ -63,6 +63,34 @@ class TvPlayerRemoteInputTest {
     }
 
     @Test
+    fun `live dpad up and down zap channels only while overlay is hidden`() {
+        assertEquals(PlayerRemoteAction.NEXT_CHANNEL, map(KeyEvent.KEYCODE_DPAD_UP, visible = false, live = true))
+        assertEquals(PlayerRemoteAction.PREVIOUS_CHANNEL, map(KeyEvent.KEYCODE_DPAD_DOWN, visible = false, live = true))
+        assertNull(map(KeyEvent.KEYCODE_DPAD_UP, visible = true, live = true))
+        assertNull(map(KeyEvent.KEYCODE_DPAD_UP, visible = false, live = false))
+        assertNull(map(KeyEvent.KEYCODE_DPAD_DOWN, visible = false, live = true, repeat = 1))
+    }
+
+    @Test
+    fun `live left opens channel list unless timeshift seeking owns it`() {
+        assertEquals(PlayerRemoteAction.OPEN_CHANNEL_LIST, map(KeyEvent.KEYCODE_DPAD_LEFT, visible = false, live = true))
+        assertEquals(
+            PlayerRemoteAction.SEEK_BACK,
+            map(KeyEvent.KEYCODE_DPAD_LEFT, visible = false, seek = true, live = true),
+        )
+        assertEquals(PlayerRemoteAction.OPEN_CHANNEL_LIST, map(KeyEvent.KEYCODE_GUIDE, seek = true, live = true))
+        assertNull(map(KeyEvent.KEYCODE_DPAD_LEFT, visible = false, live = false))
+    }
+
+    @Test
+    fun `open menu or channel list keeps dpad and center for its own navigation`() {
+        assertNull(map(KeyEvent.KEYCODE_DPAD_CENTER, visible = false, menu = true, live = true))
+        assertNull(map(KeyEvent.KEYCODE_DPAD_UP, visible = false, menu = true, live = true))
+        assertNull(map(KeyEvent.KEYCODE_DPAD_LEFT, visible = false, menu = true, seek = true, live = true))
+        assertEquals(PlayerRemoteAction.CLOSE_MENU, map(KeyEvent.KEYCODE_BACK, visible = false, menu = true))
+    }
+
+    @Test
     fun `television auto hide is extended without changing phone timeout`() {
         assertEquals(3_000L, tvControlAutoHideDelayMs(isTelevision = false))
         assertEquals(5_000L, tvControlAutoHideDelayMs(isTelevision = true))
@@ -74,11 +102,12 @@ class TvPlayerRemoteInputTest {
         menu: Boolean = false,
         seek: Boolean = false,
         repeat: Int = 0,
+        live: Boolean = false,
     ): PlayerRemoteAction? = TvRemoteActionMapper.map(
         keyCode = keyCode,
         action = KeyEvent.ACTION_DOWN,
         repeatCount = repeat,
-        context = TvPlayerInputContext(visible, menu, seek),
+        context = TvPlayerInputContext(visible, menu, seek, liveChannelNavigation = live),
     )
 }
 

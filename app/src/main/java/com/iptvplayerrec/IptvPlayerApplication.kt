@@ -6,6 +6,8 @@ import androidx.media3.common.util.UnstableApi
 import com.iptvplayerrec.core.di.AppContainer
 import com.iptvplayerrec.core.di.DefaultAppContainer
 import com.iptvplayerrec.playback.timeshift.TimeshiftSessionCleaner
+import com.iptvplayerrec.ui.platform.DeviceFormFactor
+import com.iptvplayerrec.ui.platform.DeviceFormFactorDetector
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,7 +20,11 @@ class IptvPlayerApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        Cast.getSingletonInstance(this).initialize()
+        // Cast sender init loads the Play Services Cast framework on the main thread, which costs
+        // seconds of cold start on low-end TV boxes. A TV is a cast receiver, so skip it there.
+        if (DeviceFormFactorDetector.fromConfiguration(resources.configuration) != DeviceFormFactor.TELEVISION) {
+            Cast.getSingletonInstance(this).initialize()
+        }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             TimeshiftSessionCleaner(File(cacheDir, "timeshift")).cleanup(emptySet())
         }

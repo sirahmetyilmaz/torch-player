@@ -9,3 +9,8 @@ captures/
 .externalNativeBuild/
 .cxx/
 
+# Release signing: keys and passwords stay on the developer's machine
+keystore.properties
+*.jks
+*.keystore
+

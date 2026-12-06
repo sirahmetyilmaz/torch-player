@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +38,7 @@ import com.iptvplayerrec.core.settings.UserProfile
 import com.iptvplayerrec.ui.platform.tvFocusVisual
 
 /** Start screen when more than one viewer is set up. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WhoIsWatchingScreen(
     users: List<UserProfile>,
@@ -58,8 +59,12 @@ fun WhoIsWatchingScreen(
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(32.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                items(users, key = { it.id }) { user ->
+            // Wraps instead of scrolling so every profile is visible on narrow phones too.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                users.forEach { user ->
                     val focus = if (user.id == activeId) Modifier.focusRequester(firstFocus) else Modifier
                     Column(
                         focus
@@ -70,10 +75,10 @@ fun WhoIsWatchingScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box {
-                            UserAvatar(user, 96.dp)
+                            UserAvatar(user, 84.dp)
                         }
                         Spacer(Modifier.height(10.dp))
-                        Text(user.name, style = MaterialTheme.typography.titleMedium)
+                        Text(user.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         if (user.isKid) {
                             Text(
                                 stringResource(R.string.kids_profile),

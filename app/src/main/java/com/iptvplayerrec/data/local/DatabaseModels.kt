@@ -43,6 +43,7 @@ enum class SourceType {
         Index(value = ["profile_id", "provider_key"], unique = true),
         Index(value = ["profile_id", "content_type", "group_name", "normalized_name"]),
         Index(value = ["profile_id", "sync_generation"]),
+        Index(value = ["profile_id", "content_type", "playlist_position"]),
     ],
 )
 data class ChannelEntity(
@@ -63,6 +64,8 @@ data class ChannelEntity(
     @ColumnInfo(name = "catchup_source") val catchupSource: String?,
     @ColumnInfo(name = "catchup_days") val catchupDays: Int?,
     @ColumnInfo(name = "sync_generation") val syncGeneration: String,
+    /** Zero-based position in the source playlist; drives the default "provider order" sort. */
+    @ColumnInfo(name = "playlist_position", defaultValue = "2147483647") val playlistPosition: Int = Int.MAX_VALUE,
 )
 
 @Entity(
@@ -140,6 +143,7 @@ data class ChannelStagingEntity(
     @ColumnInfo(name = "catchup_type") val catchupType: String?,
     @ColumnInfo(name = "catchup_source") val catchupSource: String?,
     @ColumnInfo(name = "catchup_days") val catchupDays: Int?,
+    @ColumnInfo(name = "playlist_position", defaultValue = "2147483647") val playlistPosition: Int = Int.MAX_VALUE,
 )
 
 data class ChannelListItem(

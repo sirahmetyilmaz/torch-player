@@ -6,6 +6,8 @@ import androidx.paging.PagingData
 import androidx.room.withTransaction
 import com.iptvplayerrec.core.security.CredentialCipher
 import com.iptvplayerrec.data.local.ContentCategoryEntity
+import com.iptvplayerrec.data.local.ContinueWatchingItem
+import com.iptvplayerrec.data.local.RecentLiveChannelItem
 import com.iptvplayerrec.data.local.EpisodeEntity
 import com.iptvplayerrec.data.local.IptvDatabase
 import com.iptvplayerrec.data.local.MovieDetailEntity
@@ -40,18 +42,31 @@ import com.iptvplayerrec.playback.LiveBrowseContext
 import com.iptvplayerrec.playback.LiveChannelDirection
 import com.iptvplayerrec.playback.WatchProgressPolicy
 import com.iptvplayerrec.playback.WatchProgressContentType
+import com.iptvplayerrec.data.filter.AdultContentPolicy
+import com.iptvplayerrec.data.local.NO_CATEGORY_EXCLUSIONS
 import java.util.UUID
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class XtreamRepository(
     private val database: IptvDatabase,
     private val apiClient: XtreamService,
     private val credentialCipher: CredentialCipher,
+    private val hideAdultContent: StateFlow<Boolean> = MutableStateFlow(false),
+    private val channelSort: StateFlow<ChannelSortOrder> = MutableStateFlow(ChannelSortOrder.ALPHABETICAL),
 ) {
     private val epgWriter = EpgCacheWriter(database)
     private val dao = database.xtreamDao()
@@ -297,9 +312,14 @@ class XtreamRepository(
         favorites: Boolean,
         nowMs: Long = System.currentTimeMillis(),
     ): Flow<PagingData<XtreamLiveListItem>> =
-        Pager(pagingConfig) {
-            dao.pagingLive(profileId, categoryId, search.toSearchLike(), favorites, nowMs)
-        }.flow
+        combine(adultCategoryIds(profileId, ContentType.LIVE), channelSort) { excluded, sort -> excluded to sort }
+            .flatMapLatest { (excluded, sort) ->
+                Pager(pagingConfig) {
+                    dao.pagingLive(
+                        profileId, categoryId, search.toSearchLike(), favorites, nowMs, excluded, sort.isAlphabetical,
+                    )
+                }.flow
+            }
 
     fun pagedMovies(
         profileId: Long,
@@ -307,9 +327,11 @@ class XtreamRepository(
         search: String,
         favorites: Boolean,
         recentlyAdded: Boolean = false,
-    ): Flow<PagingData<MovieListItem>> = Pager(pagingConfig) {
-        dao.pagingMovies(profileId, categoryId, search.toSearchLike(), favorites, recentlyAdded)
-    }.flow
+    ): Flow<PagingData<MovieListItem>> = adultCategoryIds(profileId, ContentType.MOVIE).flatMapLatest { excluded ->
+        Pager(pagingConfig) {
+            dao.pagingMovies(profileId, categoryId, search.toSearchLike(), favorites, recentlyAdded, excluded)
+        }.flow
+    }
 
     fun pagedSeries(
         profileId: Long,
@@ -317,16 +339,38 @@ class XtreamRepository(
         search: String,
         favorites: Boolean,
         recentlyAdded: Boolean = false,
-    ): Flow<PagingData<SeriesListItem>> = Pager(pagingConfig) {
-        dao.pagingSeries(profileId, categoryId, search.toSearchLike(), favorites, recentlyAdded)
-    }.flow
+    ): Flow<PagingData<SeriesListItem>> = adultCategoryIds(profileId, ContentType.SERIES).flatMapLatest { excluded ->
+        Pager(pagingConfig) {
+            dao.pagingSeries(profileId, categoryId, search.toSearchLike(), favorites, recentlyAdded, excluded)
+        }.flow
+    }
 
-    fun categories(profileId: Long, type: ContentType): Flow<List<XtreamCategoryItem>> = when (type) {
+    /** Categories visible to the user; adult categories are dropped while the +18 filter is on. */
+    fun categories(profileId: Long, type: ContentType): Flow<List<XtreamCategoryItem>> =
+        combine(allCategories(profileId, type), hideAdultContent) { categories, hideAdult ->
+            if (hideAdult) categories.filterNot { AdultContentPolicy.isAdultCategory(it.name) } else categories
+        }
+
+    private fun allCategories(profileId: Long, type: ContentType): Flow<List<XtreamCategoryItem>> = when (type) {
         ContentType.LIVE -> dao.observeLiveCategories(profileId)
         ContentType.MOVIE -> dao.observeMovieCategories(profileId)
         ContentType.SERIES -> dao.observeSeriesCategories(profileId)
         ContentType.UNKNOWN -> error("UNKNOWN has no Xtream category endpoint")
     }
+
+    /** Provider category ids to exclude from every list; a sentinel-only list when the filter is off. */
+    private fun adultCategoryIds(profileId: Long, type: ContentType): Flow<List<String>> =
+        hideAdultContent.flatMapLatest { hideAdult ->
+            if (!hideAdult) {
+                flowOf(NO_CATEGORY_EXCLUSIONS)
+            } else {
+                allCategories(profileId, type).map { categories ->
+                    categories.filter { AdultContentPolicy.isAdultCategory(it.name) }
+                        .map { it.providerCategoryId }
+                        .ifEmpty { NO_CATEGORY_EXCLUSIONS }
+                }
+            }
+        }.distinctUntilChanged()
 
     fun count(
         profileId: Long,
@@ -334,11 +378,13 @@ class XtreamRepository(
         categoryId: String?,
         favorites: Boolean = false,
         recentlyAdded: Boolean = false,
-    ): Flow<Int> = when (type) {
-        ContentType.LIVE -> dao.observeLiveCount(profileId, categoryId, favorites)
-        ContentType.MOVIE -> dao.observeMovieCount(profileId, categoryId, favorites, recentlyAdded)
-        ContentType.SERIES -> dao.observeSeriesCount(profileId, categoryId, favorites, recentlyAdded)
-        ContentType.UNKNOWN -> error("UNKNOWN has no Xtream catalog")
+    ): Flow<Int> = adultCategoryIds(profileId, type).flatMapLatest { excluded ->
+        when (type) {
+            ContentType.LIVE -> dao.observeLiveCount(profileId, categoryId, favorites, excluded)
+            ContentType.MOVIE -> dao.observeMovieCount(profileId, categoryId, favorites, recentlyAdded, excluded)
+            ContentType.SERIES -> dao.observeSeriesCount(profileId, categoryId, favorites, recentlyAdded, excluded)
+            ContentType.UNKNOWN -> error("UNKNOWN has no Xtream catalog")
+        }
     }
 
     fun observeAccount(profileId: Long) = dao.observeAccount(profileId)
@@ -355,47 +401,68 @@ class XtreamRepository(
         limit: Int = HOME_PREVIEW_LIMIT,
         excludedCategoryIds: List<String> = emptyList(),
         excludeGermanTitlePrefixes: Boolean = false,
-    ) = dao.observeLivePreview(
-        profileId,
-        favorites,
-        excludedCategoryIds.ifEmpty { listOf(HOME_FILTER_SENTINEL) },
-        excludeGermanTitlePrefixes,
-        limit.also { require(it in 1..50) },
-    )
+    ): Flow<List<XtreamLiveListItem>> {
+        require(limit in 1..50)
+        return withAdultExclusions(profileId, ContentType.LIVE, excludedCategoryIds).flatMapLatest { excluded ->
+            dao.observeLivePreview(profileId, favorites, excluded, excludeGermanTitlePrefixes, limit)
+        }
+    }
     fun observeMoviePreview(
         profileId: Long,
         limit: Int = HOME_PREVIEW_LIMIT,
         excludedCategoryIds: List<String> = emptyList(),
         excludeGermanTitlePrefixes: Boolean = false,
-    ) = dao.observeMoviePreview(
-        profileId,
-        excludedCategoryIds.ifEmpty { listOf(HOME_FILTER_SENTINEL) },
-        excludeGermanTitlePrefixes,
-        limit.also { require(it in 1..50) },
-    )
+    ): Flow<List<MovieListItem>> {
+        require(limit in 1..50)
+        return withAdultExclusions(profileId, ContentType.MOVIE, excludedCategoryIds).flatMapLatest { excluded ->
+            dao.observeMoviePreview(profileId, excluded, excludeGermanTitlePrefixes, limit)
+        }
+    }
     fun observeSeriesPreview(
         profileId: Long,
         limit: Int = HOME_PREVIEW_LIMIT,
         excludedCategoryIds: List<String> = emptyList(),
         excludeGermanTitlePrefixes: Boolean = false,
-    ) = dao.observeSeriesPreview(
-        profileId,
-        excludedCategoryIds.ifEmpty { listOf(HOME_FILTER_SENTINEL) },
-        excludeGermanTitlePrefixes,
-        limit.also { require(it in 1..50) },
-    )
+    ): Flow<List<SeriesListItem>> {
+        require(limit in 1..50)
+        return withAdultExclusions(profileId, ContentType.SERIES, excludedCategoryIds).flatMapLatest { excluded ->
+            dao.observeSeriesPreview(profileId, excluded, excludeGermanTitlePrefixes, limit)
+        }
+    }
+
+    private fun withAdultExclusions(
+        profileId: Long,
+        type: ContentType,
+        excludedCategoryIds: List<String>,
+    ): Flow<List<String>> = adultCategoryIds(profileId, type).map { adult ->
+        (excludedCategoryIds + adult).distinct().ifEmpty { listOf(HOME_FILTER_SENTINEL) }
+    }
     fun observeFavorite(profileId: Long, type: ContentType, contentId: Long) =
         dao.observeContentUserState(profileId, type.name, contentId)
     fun observeWatchProgress(profileId: Long, type: WatchProgressContentType, contentId: Long) =
         dao.observeWatchProgress(profileId, type.name, contentId)
-    fun observeContinueWatching(profileId: Long, limit: Int = HOME_PREVIEW_LIMIT) =
-        dao.observeContinueWatching(
-            profileId,
-            WatchProgressPolicy.MIN_MEANINGFUL_POSITION_MS,
-            limit.also { require(it in 1..50) },
-        )
-    fun observeRecentLiveChannels(profileId: Long, limit: Int = RECENT_LIVE_LIMIT) =
-        dao.observeRecentXtreamLiveChannels(profileId, limit.also { require(it in 1..RECENT_LIVE_LIMIT) })
+    fun observeContinueWatching(profileId: Long, limit: Int = HOME_PREVIEW_LIMIT): Flow<List<ContinueWatchingItem>> {
+        require(limit in 1..50)
+        return combine(
+            adultCategoryIds(profileId, ContentType.MOVIE),
+            adultCategoryIds(profileId, ContentType.SERIES),
+        ) { movies, series -> movies to series }
+            .flatMapLatest { (movies, series) ->
+                dao.observeContinueWatching(
+                    profileId,
+                    WatchProgressPolicy.MIN_MEANINGFUL_POSITION_MS,
+                    limit,
+                    movies,
+                    series,
+                )
+            }
+    }
+    fun observeRecentLiveChannels(profileId: Long, limit: Int = RECENT_LIVE_LIMIT): Flow<List<RecentLiveChannelItem>> {
+        require(limit in 1..RECENT_LIVE_LIMIT)
+        return adultCategoryIds(profileId, ContentType.LIVE).flatMapLatest { excluded ->
+            dao.observeRecentXtreamLiveChannels(profileId, limit, excluded)
+        }
+    }
     fun observeMovie(profileId: Long, streamId: Long) = dao.observeMovie(profileId, streamId)
     fun observeMovieDetail(profileId: Long, streamId: Long) = dao.observeMovieDetail(profileId, streamId)
     fun observeSeries(profileId: Long, seriesId: Long) = dao.observeSeries(profileId, seriesId)
@@ -523,6 +590,9 @@ class XtreamRepository(
         direction: LiveChannelDirection,
     ): XtreamLiveEntity? {
         val current = dao.getLive(profileId, streamId) ?: return null
+        val excluded = adultCategoryIds(profileId, ContentType.LIVE).first()
+        val alphabetical = channelSort.value.isAlphabetical
+        val currentKey = if (alphabetical) 0L else current.channelNumber?.toLong() ?: UNORDERED_POSITION
         return when (direction) {
             LiveChannelDirection.PREVIOUS -> dao.previousLive(
                 profileId,
@@ -530,6 +600,9 @@ class XtreamRepository(
                 current.normalizedName,
                 context.categoryKey,
                 context.favorites,
+                excluded,
+                alphabetical,
+                currentKey,
             )
             LiveChannelDirection.NEXT -> dao.nextLive(
                 profileId,
@@ -537,6 +610,9 @@ class XtreamRepository(
                 current.normalizedName,
                 context.categoryKey,
                 context.favorites,
+                excluded,
+                alphabetical,
+                currentKey,
             )
         }
     }

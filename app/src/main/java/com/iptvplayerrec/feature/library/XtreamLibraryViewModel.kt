@@ -11,6 +11,8 @@ import com.iptvplayerrec.data.local.SeriesListItem
 import com.iptvplayerrec.data.local.XtreamCategoryItem
 import com.iptvplayerrec.data.local.XtreamLiveListItem
 import com.iptvplayerrec.data.epg.epgMinuteClock
+import com.iptvplayerrec.core.settings.DisplayPreferencesStore
+import com.iptvplayerrec.data.repository.ChannelSortOrder
 import com.iptvplayerrec.data.repository.PlaylistRepository
 import com.iptvplayerrec.data.repository.XtreamRepository
 import com.iptvplayerrec.playback.WatchProgressPolicy
@@ -76,7 +78,11 @@ class XtreamLibraryViewModel(
     private val playlistRepository: PlaylistRepository,
     private val repository: XtreamRepository,
     val profileId: Long,
+    private val displayPreferences: DisplayPreferencesStore,
 ) : ViewModel() {
+    val channelSort: StateFlow<ChannelSortOrder> = displayPreferences.channelSort
+    fun toggleChannelSort() = displayPreferences.setChannelSort(channelSort.value.toggled())
+
     val profile = playlistRepository.observeProfiles().map { profiles -> profiles.firstOrNull { it.id == profileId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val selectedSection = MutableStateFlow(LibrarySection.LIVE)
@@ -91,7 +97,7 @@ class XtreamLibraryViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val categories: StateFlow<List<XtreamCategoryItem>> = selectedSection.flatMapLatest { section ->
-        repository.categories(profileId, section.contentType)
+        repository.categories(profileId, section.contentType).map { list -> list.filter { it.contentCount > 0 } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val contentCount: StateFlow<Int> = combine(
@@ -213,9 +219,10 @@ class XtreamLibraryViewModel(
         private val playlistRepository: PlaylistRepository,
         private val repository: XtreamRepository,
         private val profileId: Long,
+        private val displayPreferences: DisplayPreferencesStore,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            XtreamLibraryViewModel(playlistRepository, repository, profileId) as T
+            XtreamLibraryViewModel(playlistRepository, repository, profileId, displayPreferences) as T
     }
 }

@@ -107,6 +107,8 @@
     <string name="no_favorites">Henüz favori kanalınız yok.</string>
     <string name="error_channel_list">Kanal listesi yüklenemedi.</string>
     <string name="sources">Kaynaklar</string>
+    <string name="hide_adult_content">+18 içerikleri gizle</string>
+    <string name="hide_adult_content_description">Yetişkin kategorileri (XXX, +18, Adult, Erotik vb.) ana sayfadan, listelerden, aramadan ve kanal geçişlerinden kaldırılır. Normal filmler, diziler ve kanallar etkilenmez.</string>
     <string name="change_source">Kaynak değiştir</string>
     <string name="active_source">Aktif</string>
     <string name="search">Ara</string>
@@ -256,4 +258,18 @@
     <string name="reset_watch_progress">İzleme ilerlemesini sıfırla</string>
     <string name="season_episode_short">S%1$d B%2$d</string>
     <string name="episode_completed">Bölüm tamamlandı</string>
+    <string name="sort_provider">Sıra: Kanal no</string>
+    <string name="sort_alphabetical">Sıra: A-Z</string>
+    <string name="featured">Öne çıkan</string>
+    <string name="watch_now">İzle</string>
+    <string name="see_all">Tümü</string>
+    <string name="categories_header">KATEGORİLER</string>
+    <string name="category_label">Kategori</string>
+    <string name="all_categories_count">Tüm kategoriler (%1$d)</string>
+    <string name="clear_category">Kategoriyi temizle</string>
+    <string name="category_sheet_summary">%1$d kategori</string>
+    <string name="category_order_provider">Liste sırası</string>
+    <string name="category_order_alphabetical">A-Z</string>
+    <string name="category_order_largest">En dolu</string>
+    <string name="no_matching_categories">Eşleşen kategori yok</string>
 </resources>

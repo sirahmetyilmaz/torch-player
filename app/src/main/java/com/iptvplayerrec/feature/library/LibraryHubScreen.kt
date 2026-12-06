@@ -218,7 +218,7 @@ fun LibraryHubScreen(
         // phone Scaffold provides.
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Row(Modifier.fillMaxSize()) {
             NavigationRail(
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 header = {
                     Box(Modifier.padding(top = 12.dp, bottom = 8.dp)) { sourceSelector(true) }
                 },
@@ -281,6 +281,9 @@ fun LibraryHubScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 title = { sourceSelector(false) },
+                colors = androidx.compose.material3.TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
                 actions = {
                     if (destination == MainDestination.HOME) {
                         IconButton(
@@ -315,7 +318,7 @@ fun LibraryHubScreen(
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                 MainDestination.entries.forEach { item ->
                     NavigationBarItem(
                         selected = destination == item,

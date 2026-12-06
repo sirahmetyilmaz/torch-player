@@ -34,23 +34,37 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.iptvplayerrec.data.filter.AdultContentPolicy
+import com.iptvplayerrec.data.local.NO_CATEGORY_EXCLUSIONS
+import com.iptvplayerrec.data.local.RecentLiveChannelItem
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class PlaylistRepository(
     private val database: IptvDatabase,
     private val httpClient: OkHttpClient,
     private val parser: M3uStreamParser = M3uStreamParser(),
     private val batchSize: Int = DEFAULT_BATCH_SIZE,
+    private val hideAdultContent: StateFlow<Boolean> = MutableStateFlow(false),
+    private val channelSort: StateFlow<ChannelSortOrder> = MutableStateFlow(ChannelSortOrder.ALPHABETICAL),
 ) {
     init {
         require(batchSize in 100..5_000)
@@ -64,15 +78,34 @@ class PlaylistRepository(
 
     fun observeProfiles(): Flow<List<PlaylistProfileEntity>> = dao.observeProfiles()
 
+    /** Groups visible to the user; adult groups are dropped while the +18 filter is on. */
     fun observeCategories(profileId: Long, contentType: ContentType): Flow<List<ChannelCategory>> =
-        dao.observeCategories(profileId, contentType.name)
+        combine(dao.observeCategories(profileId, contentType.name), hideAdultContent) { categories, hideAdult ->
+            if (hideAdult) categories.filterNot { AdultContentPolicy.isAdultCategory(it.name) } else categories
+        }
+
+    /** Group names to exclude from every list; a sentinel-only list when the filter is off. */
+    private fun adultGroups(profileId: Long, contentType: ContentType): Flow<List<String>> =
+        hideAdultContent.flatMapLatest { hideAdult ->
+            if (!hideAdult) {
+                flowOf(NO_CATEGORY_EXCLUSIONS)
+            } else {
+                dao.observeCategories(profileId, contentType.name).map { categories ->
+                    categories.map { it.name }
+                        .filter(AdultContentPolicy::isAdultCategory)
+                        .ifEmpty { NO_CATEGORY_EXCLUSIONS }
+                }
+            }
+        }.distinctUntilChanged()
 
     fun observeChannelCount(
         profileId: Long,
         contentType: ContentType,
         category: String?,
         favoriteOnly: Boolean = false,
-    ): Flow<Int> = dao.observeChannelCount(profileId, contentType.name, category, favoriteOnly)
+    ): Flow<Int> = adultGroups(profileId, contentType).flatMapLatest { excluded ->
+        dao.observeChannelCount(profileId, contentType.name, category, favoriteOnly, excluded)
+    }
 
     fun observeChannel(channelId: Long): Flow<ChannelEntity?> = dao.observeChannel(channelId)
 
@@ -84,6 +117,9 @@ class PlaylistRepository(
         direction: LiveChannelDirection,
     ): ChannelEntity? {
         val current = dao.getChannel(channelId) ?: return null
+        val excluded = adultGroups(current.profileId, ContentType.LIVE).first()
+        val alphabetical = channelSort.value.isAlphabetical
+        val currentKey = if (alphabetical) 0L else current.playlistPosition.toLong()
         return when (direction) {
             LiveChannelDirection.PREVIOUS -> dao.previousLiveChannel(
                 current.profileId,
@@ -91,6 +127,9 @@ class PlaylistRepository(
                 current.normalizedName,
                 context.categoryKey,
                 context.favorites,
+                excluded,
+                alphabetical,
+                currentKey,
             )
             LiveChannelDirection.NEXT -> dao.nextLiveChannel(
                 current.profileId,
@@ -98,6 +137,9 @@ class PlaylistRepository(
                 current.normalizedName,
                 context.categoryKey,
                 context.favorites,
+                excluded,
+                alphabetical,
+                currentKey,
             )
         }
     }
@@ -111,20 +153,26 @@ class PlaylistRepository(
         limit: Int = HOME_PREVIEW_LIMIT,
     ): Flow<List<ChannelListItem>> {
         require(limit in 1..50)
-        return dao.observeChannelPreview(
-            profileId,
-            contentType.name,
-            favoriteOnly,
-            excludedGroups.ifEmpty { listOf(HOME_FILTER_SENTINEL) },
-            excludeGermanTitlePrefixes,
-            limit,
-        )
+        return adultGroups(profileId, contentType).flatMapLatest { adult ->
+            dao.observeChannelPreview(
+                profileId,
+                contentType.name,
+                favoriteOnly,
+                (excludedGroups + adult).distinct().ifEmpty { listOf(HOME_FILTER_SENTINEL) },
+                excludeGermanTitlePrefixes,
+                limit,
+            )
+        }
     }
 
     fun observeChannelFavorite(channelId: Long): Flow<Boolean> = dao.observeChannelFavorite(channelId)
 
-    fun observeRecentLiveChannels(profileId: Long, limit: Int = RECENT_LIVE_LIMIT) =
-        dao.observeRecentM3uLiveChannels(profileId, limit.also { require(it in 1..RECENT_LIVE_LIMIT) })
+    fun observeRecentLiveChannels(profileId: Long, limit: Int = RECENT_LIVE_LIMIT): Flow<List<RecentLiveChannelItem>> {
+        require(limit in 1..RECENT_LIVE_LIMIT)
+        return adultGroups(profileId, ContentType.LIVE).flatMapLatest { excluded ->
+            dao.observeRecentM3uLiveChannels(profileId, limit, excluded)
+        }
+    }
 
     suspend fun recordRecentLiveChannel(profileId: Long, providerKey: String) {
         database.withTransaction {
@@ -155,19 +203,26 @@ class PlaylistRepository(
         search: String,
         favoriteOnly: Boolean,
         nowMs: Long = System.currentTimeMillis(),
-    ): Flow<PagingData<ChannelListItem>> = Pager(
-        config = PagingConfig(pageSize = 60, prefetchDistance = 20, enablePlaceholders = false),
-        pagingSourceFactory = {
-            dao.pagingChannels(
-                profileId = profileId,
-                contentType = contentType.name,
-                category = category,
-                searchLike = search.toSearchLike(),
-                favoriteOnly = favoriteOnly,
-                nowMs = nowMs,
-            )
-        },
-    ).flow
+    ): Flow<PagingData<ChannelListItem>> = combine(adultGroups(profileId, contentType), channelSort) { excluded, sort ->
+        excluded to sort
+    }.flatMapLatest { (excluded, sort) ->
+        Pager(
+            config = PagingConfig(pageSize = 60, prefetchDistance = 20, enablePlaceholders = false),
+            pagingSourceFactory = {
+                dao.pagingChannels(
+                    profileId = profileId,
+                    contentType = contentType.name,
+                    category = category,
+                    searchLike = search.toSearchLike(),
+                    favoriteOnly = favoriteOnly,
+                    nowMs = nowMs,
+                    excludedGroups = excluded,
+                    // Movies/series catalogs stay alphabetical; the provider order only matters for channels.
+                    alphabetical = contentType != ContentType.LIVE || sort.isAlphabetical,
+                )
+            },
+        ).flow
+    }
 
     suspend fun addSource(name: String, sourceUrl: String): Long {
         val normalizedName = name.trim()
@@ -289,6 +344,7 @@ class PlaylistRepository(
                         groupName = groupName,
                         groupOrder = groupOrder,
                         contentType = contentType,
+                        playlistPosition = imported,
                     )
                     if (collectDetailedTiming) identityNanos += System.nanoTime() - identityStarted
                     imported++
@@ -390,6 +446,7 @@ class PlaylistRepository(
         groupName: String?,
         groupOrder: Int,
         contentType: ContentType,
+        playlistPosition: Int,
     ) = ChannelStagingEntity(
         profileId = profileId,
         syncGeneration = generation,
@@ -407,6 +464,7 @@ class PlaylistRepository(
         catchupType = catchupType?.trim()?.takeIf(String::isNotEmpty),
         catchupSource = catchupSource?.trim()?.takeIf(String::isNotEmpty),
         catchupDays = catchupDays,
+        playlistPosition = playlistPosition,
     )
 
     private data class FinalizeTiming(

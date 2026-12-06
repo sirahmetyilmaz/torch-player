@@ -18,7 +18,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import com.iptvplayerrec.ui.platform.tvFocusVisual
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.Icon
@@ -66,6 +70,7 @@ fun SourceManagementScreen(
     val xtreamSyncStates by viewModel.xtreamSyncStates.collectAsStateWithLifecycle()
     val refreshingProfileIds by viewModel.refreshingProfileIds.collectAsStateWithLifecycle()
     val deletingProfileIds by viewModel.deletingProfileIds.collectAsStateWithLifecycle()
+    val hideAdultContent by viewModel.hideAdultContent.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<PlaylistProfileEntity?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val deleteSuccess = stringResource(R.string.source_deleted)
@@ -124,6 +129,12 @@ fun SourceManagementScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                item(key = "adult-content-filter") {
+                    AdultContentFilterCard(
+                        hideAdultContent = hideAdultContent,
+                        onChange = viewModel::setHideAdultContent,
+                    )
+                }
                 items(profiles, key = { it.id }) { profile ->
                     SourceCard(
                         profile = profile,
@@ -155,6 +166,39 @@ fun SourceManagementScreen(
                 TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.cancel)) }
             },
         )
+    }
+}
+
+@Composable
+private fun AdultContentFilterCard(
+    hideAdultContent: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .tvFocusVisual()
+                .toggleable(
+                    value = hideAdultContent,
+                    role = Role.Switch,
+                    onValueChange = onChange,
+                )
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(stringResource(R.string.hide_adult_content), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.hide_adult_content_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            // The whole row is the toggle target (D-pad friendly); the switch only mirrors state.
+            Switch(checked = hideAdultContent, onCheckedChange = null)
+        }
     }
 }
 

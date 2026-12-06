@@ -79,6 +79,49 @@ class PlaylistRepositoryDatabaseTest {
     }
 
     @Test
+    fun `provider sort keeps playlist order for lists and zapping`() = runBlocking {
+        val sort = kotlinx.coroutines.flow.MutableStateFlow(ChannelSortOrder.PROVIDER)
+        val sorted = PlaylistRepository(database, OkHttpClient(), channelSort = sort)
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                #EXTM3U
+                #EXTINF:-1 tvg-id="z" group-title="Ulusal",Zeta TV
+                http://example.test/z.ts
+                #EXTINF:-1 tvg-id="a" group-title="Ulusal",Alfa TV
+                http://example.test/a.ts
+                #EXTINF:-1 tvg-id="m" group-title="Ulusal",Mega TV
+                http://example.test/m.ts
+                """.trimIndent(),
+            ),
+        )
+        val profileId = sorted.addSource("Sıralı", server.url("/sira.m3u").toString())
+        sorted.refresh(profileId)
+
+        fun names(alphabetical: Boolean) = runBlocking {
+            (database.iptvDao().pagingChannels(
+                profileId = profileId,
+                contentType = ContentType.LIVE.name,
+                category = null,
+                searchLike = "",
+                favoriteOnly = false,
+                alphabetical = alphabetical,
+            ).load(PagingSource.LoadParams.Refresh(null, 20, false)) as PagingSource.LoadResult.Page<Int, ChannelListItem>)
+                .data.map { it.name }
+        }
+        assertEquals(listOf("Zeta TV", "Alfa TV", "Mega TV"), names(alphabetical = false))
+        assertEquals(listOf("Alfa TV", "Mega TV", "Zeta TV"), names(alphabetical = true))
+
+        val zeta = database.iptvDao().getChannels(profileId).first { it.name == "Zeta TV" }
+        assertEquals(
+            "Alfa TV",
+            sorted.adjacentLiveChannel(zeta.id, LiveBrowseContext(), LiveChannelDirection.NEXT)?.name,
+        )
+        sort.value = ChannelSortOrder.ALPHABETICAL
+        assertEquals(null, sorted.adjacentLiveChannel(zeta.id, LiveBrowseContext(), LiveChannelDirection.NEXT))
+    }
+
+    @Test
     fun `failed refresh leaves existing library intact`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody(initialPlaylist()))
         val profileId = repository.addSource("Ana Kaynak", server.url("/liste.m3u").toString())

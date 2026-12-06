@@ -4,6 +4,8 @@ import android.content.Context
 import com.iptvplayerrec.core.security.AndroidCredentialCipher
 import com.iptvplayerrec.core.security.CredentialCipher
 import com.iptvplayerrec.core.settings.ActiveProfileStore
+import com.iptvplayerrec.core.settings.ContentFilterStore
+import com.iptvplayerrec.core.settings.DisplayPreferencesStore
 import com.iptvplayerrec.data.local.IptvDatabase
 import com.iptvplayerrec.data.repository.PlaylistRepository
 import com.iptvplayerrec.data.repository.XtreamRepository
@@ -24,6 +26,8 @@ interface AppContainer {
     val playlistRepository: PlaylistRepository
     val xtreamRepository: XtreamRepository
     val activeProfileStore: ActiveProfileStore
+    val contentFilterStore: ContentFilterStore
+    val displayPreferencesStore: DisplayPreferencesStore
     fun createPlayerController(): PlayerController
     fun createDirectPlayerController(): PlayerController
 }
@@ -33,6 +37,12 @@ class DefaultAppContainer(
 ) : AppContainer {
     override val activeProfileStore: ActiveProfileStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ActiveProfileStore(applicationContext)
+    }
+    override val contentFilterStore: ContentFilterStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ContentFilterStore(applicationContext)
+    }
+    override val displayPreferencesStore: DisplayPreferencesStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DisplayPreferencesStore(applicationContext)
     }
     private val database by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         IptvDatabase.create(applicationContext)
@@ -48,7 +58,12 @@ class DefaultAppContainer(
     }
 
     override val playlistRepository: PlaylistRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        PlaylistRepository(database, playlistHttpClient)
+        PlaylistRepository(
+            database,
+            playlistHttpClient,
+            hideAdultContent = contentFilterStore.hideAdultContent,
+            channelSort = displayPreferencesStore.channelSort,
+        )
     }
 
     private val credentialCipher: CredentialCipher by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -56,7 +71,13 @@ class DefaultAppContainer(
     }
 
     override val xtreamRepository: XtreamRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        XtreamRepository(database, XtreamApiClient(playlistHttpClient), credentialCipher)
+        XtreamRepository(
+            database,
+            XtreamApiClient(playlistHttpClient),
+            credentialCipher,
+            hideAdultContent = contentFilterStore.hideAdultContent,
+            channelSort = displayPreferencesStore.channelSort,
+        )
     }
 
     private val castPlaybackManager: CastPlaybackManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {

@@ -94,7 +94,7 @@ fun MovieDetailScreen(viewModel: MovieDetailViewModel, onBack: () -> Unit, onPla
         ) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.section)) {
-                    CatalogImage(
+                    com.iptvplayerrec.ui.components.Artwork(
                         movie?.streamIcon,
                         movie?.name.orEmpty(),
                         Modifier.width(150.dp).aspectRatio(0.68f),
@@ -178,7 +178,7 @@ fun SeriesDetailScreen(
                     Modifier.padding(AppSpacing.screen),
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.section),
                 ) {
-                    CatalogImage(
+                    com.iptvplayerrec.ui.components.Artwork(
                         series?.cover,
                         series?.name.orEmpty(),
                         Modifier.width(138.dp).aspectRatio(0.68f),

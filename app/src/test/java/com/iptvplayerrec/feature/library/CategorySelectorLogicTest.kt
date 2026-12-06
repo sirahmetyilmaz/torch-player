@@ -16,4 +16,11 @@ class CategorySelectorLogicTest {
         assertEquals(listOf("42", "7", "99"), filterCategorySelectorItems(categories, "").map { it.id })
         assertEquals("42", categories.first().id)
     }
+
+    @Test
+    fun `category sheet orders by provider, name or size`() {
+        assertEquals(listOf("42", "7", "99"), orderCategorySelectorItems(categories, CategorySheetOrder.PROVIDER).map { it.id })
+        assertEquals(listOf("99", "42", "7"), orderCategorySelectorItems(categories, CategorySheetOrder.ALPHABETICAL).map { it.id })
+        assertEquals(listOf("99", "42", "7"), orderCategorySelectorItems(categories, CategorySheetOrder.LARGEST).map { it.id })
+    }
 }

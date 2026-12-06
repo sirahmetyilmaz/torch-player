@@ -39,12 +39,13 @@ class IptvDatabaseMigrationTest {
                 IptvDatabase.MIGRATION_7_8,
                 IptvDatabase.MIGRATION_8_9,
                 IptvDatabase.MIGRATION_9_10,
+                IptvDatabase.MIGRATION_10_11,
             )
             .allowMainThreadQueries()
             .build()
 
         val sqlite = database.openHelper.writableDatabase
-        assertEquals(10, sqlite.version)
+        assertEquals(11, sqlite.version)
         sqlite.query("SELECT profile_id FROM xtream_accounts LIMIT 1").close()
 
         val profile = requireNotNull(database.iptvDao().getProfile(1))
@@ -87,12 +88,13 @@ class IptvDatabaseMigrationTest {
                 IptvDatabase.MIGRATION_7_8,
                 IptvDatabase.MIGRATION_8_9,
                 IptvDatabase.MIGRATION_9_10,
+                IptvDatabase.MIGRATION_10_11,
             )
             .allowMainThreadQueries()
             .build()
         val sqlite = database.openHelper.writableDatabase
 
-        assertEquals(10, sqlite.version)
+        assertEquals(11, sqlite.version)
         listOf(
             "channels" to "sampiyon",
             "channel_staging" to "istanbul",
@@ -124,12 +126,13 @@ class IptvDatabaseMigrationTest {
                 IptvDatabase.MIGRATION_7_8,
                 IptvDatabase.MIGRATION_8_9,
                 IptvDatabase.MIGRATION_9_10,
+                IptvDatabase.MIGRATION_10_11,
             )
             .allowMainThreadQueries()
             .build()
         val sqlite = database.openHelper.writableDatabase
 
-        assertEquals(10, sqlite.version)
+        assertEquals(11, sqlite.version)
         sqlite.query(
             """SELECT is_favorite, position_ms, duration_ms, last_watched_at, is_completed
                 FROM content_user_states WHERE profile_id = 2 AND content_type = 'MOVIE'""",

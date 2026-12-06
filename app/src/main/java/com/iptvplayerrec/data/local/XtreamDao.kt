@@ -6,6 +6,9 @@ import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+/** Placeholder for "exclude nothing" in `NOT IN (:list)` filters (an empty list is not portable SQL). */
+val NO_CATEGORY_EXCLUSIONS: List<String> = listOf("__no_category_exclusion__")
+
 @Dao
 interface XtreamDao {
     @Upsert suspend fun upsertAccount(account: XtreamAccountEntity)
@@ -143,7 +146,9 @@ interface XtreamDao {
           AND (:categoryId IS NULL OR l.provider_category_id = :categoryId)
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
           AND (:searchLike = '' OR l.normalized_name LIKE :searchLike ESCAPE '\')
-        ORDER BY l.normalized_name, l.provider_stream_id
+          AND (l.provider_category_id IS NULL OR l.provider_category_id NOT IN (:excludedCategoryIds))
+        ORDER BY CASE WHEN :alphabetical = 1 THEN 0 ELSE COALESCE(l.channel_number, 2147483647) END,
+                 l.normalized_name, l.provider_stream_id
         """,
     )
     fun pagingLive(
@@ -152,6 +157,8 @@ interface XtreamDao {
         searchLike: String,
         favoriteOnly: Boolean,
         nowMs: Long = System.currentTimeMillis(),
+        excludedCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
+        alphabetical: Boolean = true,
     ): PagingSource<Int, XtreamLiveListItem>
 
     @Query(
@@ -170,6 +177,7 @@ interface XtreamDao {
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
           AND (:recentlyAddedOnly = 0 OR m.added_at IS NOT NULL)
           AND (:searchLike = '' OR m.normalized_name LIKE :searchLike ESCAPE '\')
+          AND (m.provider_category_id IS NULL OR m.provider_category_id NOT IN (:excludedCategoryIds))
         ORDER BY CASE WHEN :recentlyAddedOnly = 1 THEN m.added_at END DESC,
                  CASE WHEN :recentlyAddedOnly = 1 THEN m.provider_stream_id END DESC,
                  CASE WHEN :recentlyAddedOnly = 0 THEN m.normalized_name END,
@@ -182,6 +190,7 @@ interface XtreamDao {
         searchLike: String,
         favoriteOnly: Boolean,
         recentlyAddedOnly: Boolean,
+        excludedCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
     ): PagingSource<Int, MovieListItem>
 
     @Query(
@@ -197,6 +206,7 @@ interface XtreamDao {
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
           AND (:recentlyAddedOnly = 0 OR s.last_modified IS NOT NULL)
           AND (:searchLike = '' OR s.normalized_name LIKE :searchLike ESCAPE '\')
+          AND (s.provider_category_id IS NULL OR s.provider_category_id NOT IN (:excludedCategoryIds))
         ORDER BY CASE WHEN :recentlyAddedOnly = 1 THEN s.last_modified END DESC,
                  CASE WHEN :recentlyAddedOnly = 1 THEN s.provider_series_id END DESC,
                  CASE WHEN :recentlyAddedOnly = 0 THEN s.normalized_name END,
@@ -209,6 +219,7 @@ interface XtreamDao {
         searchLike: String,
         favoriteOnly: Boolean,
         recentlyAddedOnly: Boolean,
+        excludedCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
     ): PagingSource<Int, SeriesListItem>
 
     @Query(
@@ -253,11 +264,16 @@ interface XtreamDao {
         INNER JOIN xtream_live l
           ON l.profile_id = r.profile_id AND CAST(l.provider_stream_id AS TEXT) = r.channel_key
         WHERE r.profile_id = :profileId
+          AND (l.provider_category_id IS NULL OR l.provider_category_id NOT IN (:excludedCategoryIds))
         ORDER BY r.last_watched_at DESC, r.channel_key DESC
         LIMIT :limit
         """,
     )
-    fun observeRecentXtreamLiveChannels(profileId: Long, limit: Int): Flow<List<RecentLiveChannelItem>>
+    fun observeRecentXtreamLiveChannels(
+        profileId: Long,
+        limit: Int,
+        excludedCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
+    ): Flow<List<RecentLiveChannelItem>>
 
     @Query(
         """
@@ -350,6 +366,7 @@ interface XtreamDao {
         INNER JOIN movies m ON m.profile_id = u.profile_id AND m.provider_stream_id = u.provider_content_id
         WHERE u.profile_id = :profileId AND u.content_type = 'MOVIE'
           AND u.is_completed = 0 AND u.is_dismissed = 0 AND u.position_ms >= :minimumPosition
+          AND (m.provider_category_id IS NULL OR m.provider_category_id NOT IN (:excludedMovieCategoryIds))
         UNION ALL
         SELECT 'EPISODE' AS content_type, e.provider_episode_id AS content_id, s.name AS title,
                e.title AS secondary_title, COALESCE(e.image, s.cover) AS image_url, e.season_number,
@@ -359,6 +376,7 @@ interface XtreamDao {
         INNER JOIN series s ON s.profile_id = e.profile_id AND s.provider_series_id = e.provider_series_id
         WHERE u.profile_id = :profileId AND u.content_type = 'EPISODE'
           AND u.is_completed = 0 AND u.is_dismissed = 0 AND u.position_ms >= :minimumPosition
+          AND (s.provider_category_id IS NULL OR s.provider_category_id NOT IN (:excludedSeriesCategoryIds))
           AND e.provider_episode_id = (
               SELECT e2.provider_episode_id
               FROM content_user_states u2
@@ -374,7 +392,13 @@ interface XtreamDao {
         LIMIT :limit
         """,
     )
-    fun observeContinueWatching(profileId: Long, minimumPosition: Long, limit: Int): Flow<List<ContinueWatchingItem>>
+    fun observeContinueWatching(
+        profileId: Long,
+        minimumPosition: Long,
+        limit: Int,
+        excludedMovieCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
+        excludedSeriesCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
+    ): Flow<List<ContinueWatchingItem>>
 
     @Query(
         """
@@ -419,9 +443,15 @@ interface XtreamDao {
           AND u.provider_content_id = l.provider_stream_id
         WHERE l.profile_id = :profileId AND (:categoryId IS NULL OR l.provider_category_id = :categoryId)
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
+          AND (l.provider_category_id IS NULL OR l.provider_category_id NOT IN (:excludedCategoryIds))
         """,
     )
-    fun observeLiveCount(profileId: Long, categoryId: String?, favoriteOnly: Boolean): Flow<Int>
+    fun observeLiveCount(
+        profileId: Long,
+        categoryId: String?,
+        favoriteOnly: Boolean,
+        excludedCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
+    ): Flow<Int>
 
     @Query(
         """
@@ -431,6 +461,7 @@ interface XtreamDao {
         WHERE m.profile_id = :profileId AND (:categoryId IS NULL OR m.provider_category_id = :categoryId)
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
           AND (:recentlyAddedOnly = 0 OR m.added_at IS NOT NULL)
+          AND (m.provider_category_id IS NULL OR m.provider_category_id NOT IN (:excludedCategoryIds))
         """,
     )
     fun observeMovieCount(
@@ -438,6 +469,7 @@ interface XtreamDao {
         categoryId: String?,
         favoriteOnly: Boolean,
         recentlyAddedOnly: Boolean,
+        excludedCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
     ): Flow<Int>
 
     @Query(
@@ -448,6 +480,7 @@ interface XtreamDao {
         WHERE s.profile_id = :profileId AND (:categoryId IS NULL OR s.provider_category_id = :categoryId)
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
           AND (:recentlyAddedOnly = 0 OR s.last_modified IS NOT NULL)
+          AND (s.provider_category_id IS NULL OR s.provider_category_id NOT IN (:excludedCategoryIds))
         """,
     )
     fun observeSeriesCount(
@@ -455,6 +488,7 @@ interface XtreamDao {
         categoryId: String?,
         favoriteOnly: Boolean,
         recentlyAddedOnly: Boolean,
+        excludedCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
     ): Flow<Int>
 
     @Query("SELECT * FROM xtream_live WHERE profile_id = :profileId AND provider_stream_id = :streamId")
@@ -469,9 +503,13 @@ interface XtreamDao {
         WHERE l.profile_id = :profileId
           AND (:categoryId IS NULL OR l.provider_category_id = :categoryId)
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
-          AND (l.normalized_name < :currentName
-               OR (l.normalized_name = :currentName AND l.provider_stream_id < :currentId))
-        ORDER BY l.normalized_name DESC, l.provider_stream_id DESC
+          AND (l.provider_category_id IS NULL OR l.provider_category_id NOT IN (:excludedCategoryIds))
+          AND ((CASE WHEN :alphabetical = 1 THEN 0 ELSE COALESCE(l.channel_number, 2147483647) END) < :currentKey
+               OR ((CASE WHEN :alphabetical = 1 THEN 0 ELSE COALESCE(l.channel_number, 2147483647) END) = :currentKey
+                   AND (l.normalized_name < :currentName
+                        OR (l.normalized_name = :currentName AND l.provider_stream_id < :currentId))))
+        ORDER BY CASE WHEN :alphabetical = 1 THEN 0 ELSE COALESCE(l.channel_number, 2147483647) END DESC,
+                 l.normalized_name DESC, l.provider_stream_id DESC
         LIMIT 1
         """,
     )
@@ -481,6 +519,9 @@ interface XtreamDao {
         currentName: String,
         categoryId: String?,
         favoriteOnly: Boolean,
+        excludedCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
+        alphabetical: Boolean = true,
+        currentKey: Long = 0,
     ): XtreamLiveEntity?
 
     @Query(
@@ -492,9 +533,13 @@ interface XtreamDao {
         WHERE l.profile_id = :profileId
           AND (:categoryId IS NULL OR l.provider_category_id = :categoryId)
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
-          AND (l.normalized_name > :currentName
-               OR (l.normalized_name = :currentName AND l.provider_stream_id > :currentId))
-        ORDER BY l.normalized_name, l.provider_stream_id
+          AND (l.provider_category_id IS NULL OR l.provider_category_id NOT IN (:excludedCategoryIds))
+          AND ((CASE WHEN :alphabetical = 1 THEN 0 ELSE COALESCE(l.channel_number, 2147483647) END) > :currentKey
+               OR ((CASE WHEN :alphabetical = 1 THEN 0 ELSE COALESCE(l.channel_number, 2147483647) END) = :currentKey
+                   AND (l.normalized_name > :currentName
+                        OR (l.normalized_name = :currentName AND l.provider_stream_id > :currentId))))
+        ORDER BY CASE WHEN :alphabetical = 1 THEN 0 ELSE COALESCE(l.channel_number, 2147483647) END,
+                 l.normalized_name, l.provider_stream_id
         LIMIT 1
         """,
     )
@@ -504,6 +549,9 @@ interface XtreamDao {
         currentName: String,
         categoryId: String?,
         favoriteOnly: Boolean,
+        excludedCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
+        alphabetical: Boolean = true,
+        currentKey: Long = 0,
     ): XtreamLiveEntity?
 
     @Query("SELECT * FROM movies WHERE profile_id = :profileId AND provider_stream_id = :streamId")

@@ -66,7 +66,7 @@ fun Modifier.tvFocusVisual(
         .border(
             width = visualState.borderWidthDp.dp,
             color = Color.White.copy(alpha = visualState.borderAlpha),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
         )
 }
 

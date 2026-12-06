@@ -10,6 +10,8 @@ import com.iptvplayerrec.data.local.ChannelListItem
 import com.iptvplayerrec.data.epg.epgMinuteClock
 import com.iptvplayerrec.data.local.PlaylistProfileEntity
 import com.iptvplayerrec.data.m3u.ContentType
+import com.iptvplayerrec.core.settings.DisplayPreferencesStore
+import com.iptvplayerrec.data.repository.ChannelSortOrder
 import com.iptvplayerrec.data.repository.PlaylistRepository
 import com.iptvplayerrec.data.repository.PlaylistSyncState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,7 +38,11 @@ enum class LibrarySection(val contentType: ContentType) {
 class ChannelLibraryViewModel(
     private val repository: PlaylistRepository,
     val profileId: Long,
+    private val displayPreferences: DisplayPreferencesStore,
 ) : ViewModel() {
+    val channelSort: StateFlow<ChannelSortOrder> = displayPreferences.channelSort
+    fun toggleChannelSort() = displayPreferences.setChannelSort(channelSort.value.toggled())
+
     val profiles: StateFlow<List<PlaylistProfileEntity>> = repository.observeProfiles()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val profile: StateFlow<PlaylistProfileEntity?> = profiles
@@ -155,9 +161,10 @@ class ChannelLibraryViewModel(
     class Factory(
         private val repository: PlaylistRepository,
         private val profileId: Long,
+        private val displayPreferences: DisplayPreferencesStore,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            ChannelLibraryViewModel(repository, profileId) as T
+            ChannelLibraryViewModel(repository, profileId, displayPreferences) as T
     }
 }

@@ -416,6 +416,41 @@ class XtreamRepositoryDatabaseTest {
         )
     }
 
+    @Test
+    fun `provider sort follows channel numbers for lists and zapping`() = runBlocking {
+        val sort = kotlinx.coroutines.flow.MutableStateFlow(ChannelSortOrder.PROVIDER)
+        val sorted = XtreamRepository(database, service, FakeCipher(), channelSort = sort)
+        val template = service.catalog.liveStreams.single()
+        service.catalog = service.catalog.copy(
+            liveStreams = listOf(
+                template.copy(providerStreamId = 1, name = "Alfa", channelNumber = 3),
+                template.copy(providerStreamId = 2, name = "Gama", channelNumber = 1),
+                template.copy(providerStreamId = 3, name = "Beta", channelNumber = 2),
+                template.copy(providerStreamId = 4, name = "Aaa Numarasız", channelNumber = null),
+            ),
+        )
+        val profileId = sorted.addSource("Sıra", "http://example.test", "user", "pass")
+        sorted.refresh(profileId) {}
+
+        assertEquals(
+            listOf("Gama", "Beta", "Alfa", "Aaa Numarasız"),
+            page(database.xtreamDao().pagingLive(profileId, null, "", false, alphabetical = false)).map { it.name },
+        )
+        assertEquals("Beta", sorted.adjacentLive(profileId, 2, LiveBrowseContext(), LiveChannelDirection.NEXT)?.name)
+        assertEquals("Gama", sorted.adjacentLive(profileId, 3, LiveBrowseContext(), LiveChannelDirection.PREVIOUS)?.name)
+        assertEquals(
+            "Aaa Numarasız",
+            sorted.adjacentLive(profileId, 1, LiveBrowseContext(), LiveChannelDirection.NEXT)?.name,
+        )
+
+        sort.value = ChannelSortOrder.ALPHABETICAL
+        assertEquals(
+            listOf("Aaa Numarasız", "Alfa", "Beta", "Gama"),
+            page(database.xtreamDao().pagingLive(profileId, null, "", false, alphabetical = true)).map { it.name },
+        )
+        assertEquals("Alfa", sorted.adjacentLive(profileId, 4, LiveBrowseContext(), LiveChannelDirection.NEXT)?.name)
+    }
+
     private suspend fun loadLive(profileId: Long, favorites: Boolean = false): List<XtreamLiveListItem> =
         page(database.xtreamDao().pagingLive(profileId, null, "", favorites))
 

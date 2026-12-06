@@ -61,11 +61,12 @@ interface IptvDao {
         INSERT OR REPLACE INTO channels (
             id, profile_id, provider_key, name, normalized_name, stream_url,
             group_name, group_order, content_type, logo_url, tvg_id, tvg_name,
-            channel_number, catchup_type, catchup_source, catchup_days, sync_generation
+            channel_number, catchup_type, catchup_source, catchup_days, sync_generation, playlist_position
         )
         SELECT c.id, s.profile_id, s.provider_key, s.name, s.normalized_name, s.stream_url,
                s.group_name, s.group_order, s.content_type, s.logo_url, s.tvg_id, s.tvg_name,
-               s.channel_number, s.catchup_type, s.catchup_source, s.catchup_days, s.sync_generation
+               s.channel_number, s.catchup_type, s.catchup_source, s.catchup_days, s.sync_generation,
+               s.playlist_position
         FROM channel_staging s
         LEFT JOIN channels c
           ON c.profile_id = s.profile_id AND c.provider_key = s.provider_key
@@ -108,7 +109,8 @@ interface IptvDao {
           AND (:category IS NULL OR c.group_name = :category)
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
           AND (:searchLike = '' OR c.normalized_name LIKE :searchLike ESCAPE '\')
-        ORDER BY c.normalized_name, c.id
+          AND (c.group_name IS NULL OR c.group_name NOT IN (:excludedGroups))
+        ORDER BY CASE WHEN :alphabetical = 1 THEN 0 ELSE c.playlist_position END, c.normalized_name, c.id
         """,
     )
     fun pagingChannels(
@@ -118,6 +120,8 @@ interface IptvDao {
         searchLike: String,
         favoriteOnly: Boolean,
         nowMs: Long = System.currentTimeMillis(),
+        excludedGroups: List<String> = NO_CATEGORY_EXCLUSIONS,
+        alphabetical: Boolean = true,
     ): PagingSource<Int, ChannelListItem>
 
     @Query(
@@ -142,7 +146,7 @@ interface IptvDao {
               OR c.normalized_name LIKE '[ger]%' OR c.normalized_name LIKE '(ger)%'
           ))
         ORDER BY CASE WHEN COALESCE(u.is_favorite, 0) = 1 THEN 0 ELSE 1 END,
-                 c.group_order, c.normalized_name, c.id
+                 c.playlist_position, c.group_order, c.normalized_name, c.id
         LIMIT :limit
         """,
     )
@@ -177,6 +181,7 @@ interface IptvDao {
           AND ((:contentType = 'LIVE' AND c.content_type IN ('LIVE', 'UNKNOWN')) OR c.content_type = :contentType)
           AND (:category IS NULL OR c.group_name = :category)
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
+          AND (c.group_name IS NULL OR c.group_name NOT IN (:excludedGroups))
         """,
     )
     fun observeChannelCount(
@@ -184,6 +189,7 @@ interface IptvDao {
         contentType: String,
         category: String?,
         favoriteOnly: Boolean,
+        excludedGroups: List<String> = NO_CATEGORY_EXCLUSIONS,
     ): Flow<Int>
 
     @Query("SELECT * FROM channels WHERE id = :channelId")
@@ -212,9 +218,13 @@ interface IptvDao {
           AND c.content_type IN ('LIVE', 'UNKNOWN')
           AND (:category IS NULL OR c.group_name = :category)
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
-          AND (c.normalized_name < :currentName
-               OR (c.normalized_name = :currentName AND c.id < :currentId))
-        ORDER BY c.normalized_name DESC, c.id DESC
+          AND (c.group_name IS NULL OR c.group_name NOT IN (:excludedGroups))
+          AND ((CASE WHEN :alphabetical = 1 THEN 0 ELSE c.playlist_position END) < :currentKey
+               OR ((CASE WHEN :alphabetical = 1 THEN 0 ELSE c.playlist_position END) = :currentKey
+                   AND (c.normalized_name < :currentName
+                        OR (c.normalized_name = :currentName AND c.id < :currentId))))
+        ORDER BY CASE WHEN :alphabetical = 1 THEN 0 ELSE c.playlist_position END DESC,
+                 c.normalized_name DESC, c.id DESC
         LIMIT 1
         """,
     )
@@ -224,6 +234,9 @@ interface IptvDao {
         currentName: String,
         category: String?,
         favoriteOnly: Boolean,
+        excludedGroups: List<String> = NO_CATEGORY_EXCLUSIONS,
+        alphabetical: Boolean = true,
+        currentKey: Long = 0,
     ): ChannelEntity?
 
     @Query(
@@ -235,9 +248,13 @@ interface IptvDao {
           AND c.content_type IN ('LIVE', 'UNKNOWN')
           AND (:category IS NULL OR c.group_name = :category)
           AND (:favoriteOnly = 0 OR COALESCE(u.is_favorite, 0) = 1)
-          AND (c.normalized_name > :currentName
-               OR (c.normalized_name = :currentName AND c.id > :currentId))
-        ORDER BY c.normalized_name, c.id
+          AND (c.group_name IS NULL OR c.group_name NOT IN (:excludedGroups))
+          AND ((CASE WHEN :alphabetical = 1 THEN 0 ELSE c.playlist_position END) > :currentKey
+               OR ((CASE WHEN :alphabetical = 1 THEN 0 ELSE c.playlist_position END) = :currentKey
+                   AND (c.normalized_name > :currentName
+                        OR (c.normalized_name = :currentName AND c.id > :currentId))))
+        ORDER BY CASE WHEN :alphabetical = 1 THEN 0 ELSE c.playlist_position END,
+                 c.normalized_name, c.id
         LIMIT 1
         """,
     )
@@ -247,6 +264,9 @@ interface IptvDao {
         currentName: String,
         category: String?,
         favoriteOnly: Boolean,
+        excludedGroups: List<String> = NO_CATEGORY_EXCLUSIONS,
+        alphabetical: Boolean = true,
+        currentKey: Long = 0,
     ): ChannelEntity?
 
     @Query("SELECT * FROM channels WHERE profile_id = :profileId ORDER BY normalized_name")
@@ -288,9 +308,14 @@ interface IptvDao {
         FROM recent_live_channels r
         INNER JOIN channels c ON c.profile_id = r.profile_id AND c.provider_key = r.channel_key
         WHERE r.profile_id = :profileId AND c.content_type IN ('LIVE', 'UNKNOWN')
+          AND (c.group_name IS NULL OR c.group_name NOT IN (:excludedGroups))
         ORDER BY r.last_watched_at DESC, r.channel_key DESC
         LIMIT :limit
         """,
     )
-    fun observeRecentM3uLiveChannels(profileId: Long, limit: Int): Flow<List<RecentLiveChannelItem>>
+    fun observeRecentM3uLiveChannels(
+        profileId: Long,
+        limit: Int,
+        excludedGroups: List<String> = NO_CATEGORY_EXCLUSIONS,
+    ): Flow<List<RecentLiveChannelItem>>
 }

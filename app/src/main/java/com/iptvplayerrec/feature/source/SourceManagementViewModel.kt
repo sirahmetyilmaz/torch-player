@@ -3,6 +3,7 @@ package com.iptvplayerrec.feature.source
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.iptvplayerrec.core.settings.ContentFilterStore
 import com.iptvplayerrec.data.local.PlaylistProfileEntity
 import com.iptvplayerrec.data.repository.PlaylistRepository
 import com.iptvplayerrec.data.repository.PlaylistSyncState
@@ -22,7 +23,12 @@ import kotlinx.coroutines.CancellationException
 class SourceManagementViewModel(
     private val repository: PlaylistRepository,
     private val xtreamRepository: XtreamRepository,
+    private val contentFilterStore: ContentFilterStore,
 ) : ViewModel() {
+    val hideAdultContent: StateFlow<Boolean> = contentFilterStore.hideAdultContent
+
+    fun setHideAdultContent(hide: Boolean) = contentFilterStore.setHideAdultContent(hide)
+
     val profiles: StateFlow<List<PlaylistProfileEntity>> = repository.observeProfiles()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val syncStates: StateFlow<Map<Long, PlaylistSyncState>> = repository.syncStates
@@ -75,10 +81,11 @@ class SourceManagementViewModel(
     class Factory(
         private val repository: PlaylistRepository,
         private val xtreamRepository: XtreamRepository,
+        private val contentFilterStore: ContentFilterStore,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            SourceManagementViewModel(repository, xtreamRepository) as T
+            SourceManagementViewModel(repository, xtreamRepository, contentFilterStore) as T
     }
 }
 

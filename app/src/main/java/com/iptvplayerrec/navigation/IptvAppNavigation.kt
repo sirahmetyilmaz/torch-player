@@ -132,7 +132,11 @@ fun IptvAppNavigation(
             val channelLibrary = if (sourceType == SourceType.M3U) {
                 viewModel<ChannelLibraryViewModel>(
                     key = "library-$profileId",
-                    factory = ChannelLibraryViewModel.Factory(container.playlistRepository, profileId),
+                    factory = ChannelLibraryViewModel.Factory(
+                        container.playlistRepository,
+                        profileId,
+                        container.displayPreferencesStore,
+                    ),
                 )
             } else null
             val xtreamLibrary = if (sourceType == SourceType.XTREAM) {
@@ -142,6 +146,7 @@ fun IptvAppNavigation(
                         container.playlistRepository,
                         container.xtreamRepository,
                         profileId,
+                        container.displayPreferencesStore,
                     ),
                 )
             } else null
@@ -182,6 +187,7 @@ fun IptvAppNavigation(
                 factory = SourceManagementViewModel.Factory(
                     container.playlistRepository,
                     container.xtreamRepository,
+                    container.contentFilterStore,
                 ),
             )
             SourceManagementScreen(

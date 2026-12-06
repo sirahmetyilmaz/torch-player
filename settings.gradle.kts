@@ -14,6 +14,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Torch Player"
+rootProject.name = "torch-player"
 include(":app")
 

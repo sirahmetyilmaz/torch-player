@@ -6,9 +6,9 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 
 /**
- * IPTV oynatıcısının başlangıç protokolünü redirect boyunca korur. Bu katman,
- * DataSource davranışı değişse bile beklenmeyen HTTP↔HTTPS protokol geçişlerinde
- * veri okunmadan bağlantıyı kapatır.
+ * Keeps the player's initial protocol across redirects. Even if the underlying
+ * DataSource behaviour changes, this layer closes the connection before reading any
+ * data when a redirect unexpectedly switches between HTTP and HTTPS.
  */
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 internal class SameProtocolRedirectDataSource(

@@ -5,12 +5,12 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/../.." && pwd)"
 source "${script_dir}/ffmpeg-version.env"
 
-: "${ANDROID_NDK_ROOT:?ANDROID_NDK_ROOT, Android NDK r29 dizinini göstermeli}"
+: "${ANDROID_NDK_ROOT:?ANDROID_NDK_ROOT must point to the Android NDK r29 directory}"
 
 case "${ANDROID_ABI}" in
   arm64-v8a|armeabi-v7a) ;;
   *)
-    echo "Desteklenmeyen Android ABI: ${ANDROID_ABI}" >&2
+    echo "Unsupported Android ABI: ${ANDROID_ABI}" >&2
     exit 1
     ;;
 esac
@@ -22,7 +22,7 @@ toolchain_file="${ANDROID_NDK_ROOT}/build/cmake/android.toolchain.cmake"
 
 for library in libavutil.so libavcodec.so libavformat.so; do
   if [[ ! -f "${ffmpeg_root}/lib/${library}" ]]; then
-    echo "Eksik FFmpeg kitaplığı: ${library}. Önce build_ffmpeg_android.sh çalıştırılmalı." >&2
+    echo "Missing FFmpeg library: ${library}. Run build_ffmpeg_android.sh first." >&2
     exit 1
   fi
 done
@@ -44,4 +44,4 @@ cp "${build_dir}/libtorch_timeshift.so" "${output_dir}/"
 "${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe" \
   --strip-unneeded "${output_dir}/libtorch_timeshift.so"
 
-printf 'Android JNI kitaplıkları paketlendi: %s\n' "${output_dir}"
+printf 'Android JNI libraries packaged: %s\n' "${output_dir}"

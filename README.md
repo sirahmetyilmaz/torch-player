@@ -87,7 +87,7 @@ app/src/main/java/com/recthor/torchplayer/
 
 Refreshes are atomic: a new list is first written to staging tables and only activated in a
 single transaction once it has fully arrived, so a network error never breaks the existing
-library. See [docs/architecture.md](docs/architecture.md) for more (in Turkish).
+library. See [docs/architecture.md](docs/architecture.md) for more.
 
 ## Build
 

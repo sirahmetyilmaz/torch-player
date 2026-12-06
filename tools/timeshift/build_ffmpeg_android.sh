@@ -5,7 +5,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/../.." && pwd)"
 source "${script_dir}/ffmpeg-version.env"
 
-: "${ANDROID_NDK_ROOT:?ANDROID_NDK_ROOT, Android NDK r29 dizinini göstermeli}"
+: "${ANDROID_NDK_ROOT:?ANDROID_NDK_ROOT must point to the Android NDK r29 directory}"
 
 case "${ANDROID_ABI}" in
   arm64-v8a)
@@ -18,12 +18,12 @@ case "${ANDROID_ABI}" in
     ffmpeg_arch="arm"
     ffmpeg_cpu="armv7-a"
     compiler_prefix="armv7a-linux-androideabi"
-    # Android armeabi-v7a NEON'u zorunlu kılmaz. Eski ARMv7 cihazlarda
-    # illegal-instruction riski oluşturmamak için genel ARMv7 kodu üret.
+    # Android armeabi-v7a doesn't require NEON. Generate generic ARMv7 code so
+    # older ARMv7 devices don't hit illegal-instruction crashes.
     abi_configure_flags=(--disable-neon)
     ;;
   *)
-    echo "Desteklenmeyen Android ABI: ${ANDROID_ABI}" >&2
+    echo "Unsupported Android ABI: ${ANDROID_ABI}" >&2
     exit 1
     ;;
 esac
@@ -40,7 +40,7 @@ verify_home="${deps_root}/gnupg-verify"
 
 case "${deps_root}" in
   "${repo_root}"/build/native-deps) ;;
-  *) echo "Güvenli olmayan build yolu: ${deps_root}" >&2; exit 1 ;;
+  *) echo "Unsafe build path: ${deps_root}" >&2; exit 1 ;;
 esac
 
 mkdir -p "${downloads_dir}" "${verify_home}"
@@ -58,7 +58,7 @@ GNUPGHOME="${verify_home}" gpg --batch --import "${signing_key}"
 actual_fingerprint="$(GNUPGHOME="${verify_home}" gpg --batch --with-colons --fingerprint \
   | awk -F: '$1 == "fpr" { print $10; exit }')"
 if [[ "${actual_fingerprint}" != "${FFMPEG_SIGNING_FINGERPRINT}" ]]; then
-  echo "FFmpeg imza anahtarı parmak izi eşleşmedi." >&2
+  echo "FFmpeg signing key fingerprint did not match." >&2
   exit 1
 fi
 GNUPGHOME="${verify_home}" gpg --batch --verify "${signature}" "${archive}"
@@ -113,11 +113,11 @@ cd "${build_dir}"
   --enable-parser=mpegvideo \
   --enable-small \
   --enable-pic \
-  --extra-cflags=-fPIC \
+  --extra-cflags="-fPIC -ffile-prefix-map=${repo_root}=." \
   --extra-ldflags="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
   "${abi_configure_flags[@]}"
 
 make -j"$(nproc)"
 make install
 
-printf 'Android FFmpeg kuruldu: %s\n' "${install_dir}"
+printf 'Android FFmpeg installed: %s\n' "${install_dir}"

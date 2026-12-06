@@ -198,14 +198,14 @@ class LocalTimeshiftSelectionTest {
 
     @Test fun selectionDiagnosticContainsOnlySafeCapabilityFields() {
         val diagnostic = LiveSelectionDiagnostic(
-            selectionReason = "native_yok_local_uygun",
+            selectionReason = "native_missing_local_eligible",
             sourceType = LiveSourceType.XTREAM,
             detectedFormat = LiveStreamFormat.PROGRESSIVE_MPEG_TS,
             nativeSeekable = false,
             localEligible = true,
             localAttempted = true,
             localSessionState = "BUFFERING",
-            finalMode = "LOCAL_HAZIRLANIYOR",
+            finalMode = "LOCAL_PREPARING",
             failureStage = "NATIVE_REMUX",
             failureCode = "NATIVE_-3",
         ).safeLogLine()

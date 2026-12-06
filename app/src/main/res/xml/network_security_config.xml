@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config xmlns:tools="http://schemas.android.com/tools">
     <!--
-        IPTV kaynakları kullanıcı tarafından sağlandığı için önceden bilinemeyen domain,
-        IP ve portlardaki HTTP yayınlarına izin verilir. Cleartext trafik şifrelenmez;
-        HTTPS bağlantıları ise yalnızca Android sistem CA deposuna güvenmeye devam eder.
+        IPTV sources are supplied by the user, so HTTP streams are allowed on domains,
+        IPs and ports that can't be known in advance. Cleartext traffic is not encrypted;
+        HTTPS connections still trust only the Android system CA store.
     -->
     <base-config
         cleartextTrafficPermitted="true"

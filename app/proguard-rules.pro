@@ -1,2 +1,2 @@
-# Uygulamaya özgü R8 kuralları ihtiyaç oldukça burada tutulacaktır.
+# App-specific R8 rules go here as they become necessary.
 

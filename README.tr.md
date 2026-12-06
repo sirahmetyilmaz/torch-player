@@ -88,7 +88,7 @@ app/src/main/java/com/recthor/torchplayer/
 
 Yenileme atomiktir: yeni liste önce geçici tabloya yazılır, tamamı başarıyla gelince tek
 transaction'da aktifleşir. Ağ hatası mevcut kütüphaneyi bozmaz. Ayrıntılar için
-[docs/architecture.md](docs/architecture.md).
+[docs/architecture.md](docs/architecture.md) (İngilizce).
 
 ## Derleme
 

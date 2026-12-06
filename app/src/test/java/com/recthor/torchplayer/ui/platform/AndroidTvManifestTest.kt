@@ -34,7 +34,7 @@ class AndroidTvManifestTest {
 
     private fun assertOptionalFeature(features: List<Element>, name: String) {
         val feature = features.firstOrNull { it.androidAttribute("name") == name }
-        assertNotNull("$name bildirimi bulunamadı", feature)
+        assertNotNull("$name declaration not found", feature)
         assertEquals("false", requireNotNull(feature).androidAttribute("required"))
     }
 
@@ -44,7 +44,7 @@ class AndroidTvManifestTest {
                 File("src/main/AndroidManifest.xml"),
                 File("app/src/main/AndroidManifest.xml"),
             ).firstOrNull(File::isFile),
-        ) { "AndroidManifest.xml bulunamadı" },
+        ) { "AndroidManifest.xml not found" },
     )
 
     private fun org.w3c.dom.NodeList.asElements(): List<Element> =

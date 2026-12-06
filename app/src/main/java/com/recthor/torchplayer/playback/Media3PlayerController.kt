@@ -182,13 +182,13 @@ class Media3PlayerController(
             )
             activeDetectedFormat = initialFormat
             recordSelectionDiagnostic(
-                reason = "ilk_siniflandirma",
+                reason = "initial_classification",
                 request = request,
                 format = initialFormat,
                 nativeSeekable = false,
                 localAttempted = false,
-                localSessionState = "yok",
-                finalMode = "SECILIYOR",
+                localSessionState = "none",
+                finalMode = "SELECTING",
             )
             if (initialFormat == LiveStreamFormat.HLS || localTimeshiftManager == null) {
                 startMediaItem(
@@ -198,12 +198,12 @@ class Media3PlayerController(
                     generation = generation,
                 )
                 recordSelectionDiagnostic(
-                    reason = if (initialFormat == LiveStreamFormat.HLS) "hls_direct" else "local_motor_yok",
+                    reason = if (initialFormat == LiveStreamFormat.HLS) "hls_direct" else "local_engine_missing",
                     request = request,
                     format = initialFormat,
                     nativeSeekable = false,
                     localAttempted = false,
-                    localSessionState = "yok",
+                    localSessionState = "none",
                     finalMode = "DIRECT",
                 )
                 return@scheduleSelection
@@ -216,13 +216,13 @@ class Media3PlayerController(
                 ) == LivePlaybackPath.LOCAL_TIMESHIFT && localAttemptGate.tryStart()
             ) {
                 recordSelectionDiagnostic(
-                    reason = "progressive_ts_dogrudan_local",
+                    reason = "progressive_ts_direct_local",
                     request = request,
                     format = initialFormat,
                     nativeSeekable = false,
                     localAttempted = true,
-                    localSessionState = "BASLATILIYOR",
-                    finalMode = "LOCAL_HAZIRLANIYOR",
+                    localSessionState = "STARTING",
+                    finalMode = "LOCAL_PREPARING",
                 )
                 switchDirectToLocal(request, generation)
                 return@scheduleSelection
@@ -273,18 +273,18 @@ class Media3PlayerController(
             recordSelectionDiagnostic(
                 reason = when {
                     nativeSeekable -> "native_dvr"
-                    path == LivePlaybackPath.LOCAL_TIMESHIFT -> "native_yok_local_uygun"
-                    detectedFormat == LiveStreamFormat.UNKNOWN -> "format_belirsiz_direct"
-                    else -> "direct_korundu"
+                    path == LivePlaybackPath.LOCAL_TIMESHIFT -> "native_missing_local_eligible"
+                    detectedFormat == LiveStreamFormat.UNKNOWN -> "format_unknown_direct"
+                    else -> "direct_kept"
                 },
                 request = request,
                 format = detectedFormat,
                 nativeSeekable = nativeSeekable,
                 localAttempted = false,
-                localSessionState = "yok",
+                localSessionState = "none",
                 finalMode = if (nativeSeekable) "NATIVE_DVR" else if (
                     path == LivePlaybackPath.LOCAL_TIMESHIFT
-                ) "LOCAL_HAZIRLANIYOR" else "DIRECT_UNSUPPORTED",
+                ) "LOCAL_PREPARING" else "DIRECT_UNSUPPORTED",
             )
             if (path == LivePlaybackPath.DIRECT) {
                 exoPlayer.play()
@@ -349,7 +349,7 @@ class Media3PlayerController(
             val failure = (startResult as? LocalTimeshiftStartResult.Failed)
                 ?.state as? LocalTimeshiftSessionState.Failed
             recordSelectionDiagnostic(
-                reason = "local_baslatilamadi",
+                reason = "local_start_failed",
                 request = request,
                 format = activeDetectedFormat,
                 nativeSeekable = false,
@@ -364,13 +364,13 @@ class Media3PlayerController(
         }
         activeLocalSession = session
         recordSelectionDiagnostic(
-            reason = "local_baslatildi",
+            reason = "local_session_started",
             request = request,
             format = activeDetectedFormat,
             nativeSeekable = false,
             localAttempted = true,
             localSessionState = session.state.value.javaClass.simpleName.uppercase(Locale.ROOT),
-            finalMode = "LOCAL_HAZIRLANIYOR",
+            finalMode = "LOCAL_PREPARING",
         )
         val readyState = withTimeoutOrNull(LOCAL_INITIAL_BUFFER_TIMEOUT_MS) {
             session.state.first { state ->
@@ -384,7 +384,7 @@ class Media3PlayerController(
         if (endpoint == null) {
             val failure = readyState as? LocalTimeshiftSessionState.Failed
             recordSelectionDiagnostic(
-                reason = "local_hazir_degil",
+                reason = "local_not_ready",
                 request = request,
                 format = activeDetectedFormat,
                 nativeSeekable = false,
@@ -401,7 +401,7 @@ class Media3PlayerController(
         }
         activeTimeshiftMode = TimeshiftMode.LOCAL_ROLLING
         recordSelectionDiagnostic(
-            reason = "local_hazir",
+            reason = "local_ready",
             request = request,
             format = activeDetectedFormat,
             nativeSeekable = false,
@@ -423,13 +423,13 @@ class Media3PlayerController(
         localFallbackUsed = true
         val failure = activeLocalSession?.state?.value as? LocalTimeshiftSessionState.Failed
         recordSelectionDiagnostic(
-            reason = "local_playback_hatasi",
+            reason = "local_playback_error",
             request = request,
             format = activeDetectedFormat,
             nativeSeekable = false,
             localAttempted = true,
             localSessionState = activeLocalSession?.state?.value?.javaClass?.simpleName
-                ?.uppercase(Locale.ROOT) ?: "yok",
+                ?.uppercase(Locale.ROOT) ?: "none",
             finalMode = "DIRECT_FALLBACK",
             failureStage = failure?.diagnostic?.stage?.name,
             failureCode = failure?.diagnostic?.safeCode,
@@ -762,7 +762,7 @@ class Media3PlayerController(
         state: LiveTimeshiftState,
     ) {
         if (!BuildConfig.DEBUG) return
-        val localSessionState = activeLocalSession?.state?.value?.javaClass?.simpleName ?: "yok"
+        val localSessionState = activeLocalSession?.state?.value?.javaClass?.simpleName ?: "none"
         val finalMode = state.mode?.name ?: "UNSUPPORTED"
         val signature = listOf(
             finalMode,

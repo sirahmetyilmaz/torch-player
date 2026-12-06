@@ -1,33 +1,38 @@
-# Torch Player yerel timeshift native remux POC
+# Torch Player local timeshift: native remux
 
-Bu doküman yalnızca Phase 6C.1A kanıt çalışmasının yeniden üretim bilgisidir. Player entegrasyonu içermez.
+How to reproduce the native FFmpeg remux libraries that back local timeshift.
 
-## Sabitlenen kaynak
+## Pinned source
 
 - FFmpeg: `7.1.5`
-- Kaynak: `https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz`
+- Source: `https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz`
 - SHA-256: `de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f`
-- İmza anahtarı parmak izi: `FCF986EA15E6E293A5644F10B4322F04D67658D8`
+- Signing key fingerprint: `FCF986EA15E6E293A5644F10B4322F04D67658D8`
 - Android NDK: `r29` (`29.0.14206865`)
 
-`tools/timeshift/build_ffmpeg_android.sh` arşiv özetini ve FFmpeg imzasını doğrular. Ardından yalnızca `libavutil`, `libavcodec` ve `libavformat` üretir. GPL ve nonfree bileşenleri etkin değildir; decoder, encoder, ağ protokolü ve FFmpeg CLI uygulamaları paketlenmez.
+`tools/timeshift/build_ffmpeg_android.sh` verifies the archive digest and the FFmpeg
+signature, then builds only `libavutil`, `libavcodec` and `libavformat`. GPL and nonfree
+components are disabled; no decoders, encoders, network protocols or FFmpeg CLI programs
+are packaged.
 
-Etkin POC yetenekleri:
+Enabled capabilities:
 
 - MPEG-TS demuxer
-- HLS ve MPEG-TS muxer
-- yerel `file` protokolü
-- AAC/LOAS-LATM, H.264, HEVC, MPEG audio ve MPEG video parser
-- packet tabanlı stream-copy remux
+- HLS and MPEG-TS muxers
+- local `file` protocol
+- AAC/LOAS-LATM, H.264, HEVC, MPEG audio and MPEG video parsers
+- packet-based stream-copy remux
 
-FFmpeg'in HLS/MPEG-TS bağımlılık çözümü ayrıca ADTS, LATM ve MOV muxer'larını ve AC-3 parser'ını etkinleştirir. Android `config_components.h` çıktısında **0 decoder ve 0 encoder** vardır; ağ desteği kapalıdır. Uygulama yalnızca `.ts` HLS segment yolu kullanır.
+FFmpeg's HLS/MPEG-TS dependency resolution also enables the ADTS, LATM and MOV muxers and
+the AC-3 parser. The Android `config_components.h` output has **0 decoders and 0
+encoders**, and networking is disabled. The app only uses the `.ts` HLS segment path.
 
 ## Android build
 
-Host GCC'nin `PATH` içinde bulunduğu MSYS2 MINGW64 ortamında:
+In an MSYS2 MINGW64 shell with a host GCC on `PATH`:
 
 ```bash
-export ANDROID_NDK_ROOT=/c/Users/<kullanıcı>/AppData/Local/Android/Sdk/ndk/29.0.14206865
+export ANDROID_NDK_ROOT=/c/Users/<user>/AppData/Local/Android/Sdk/ndk/29.0.14206865
 ANDROID_ABI=arm64-v8a ./tools/timeshift/build_ffmpeg_android.sh
 ANDROID_ABI=arm64-v8a ./tools/timeshift/build_timeshift_android.sh
 
@@ -35,11 +40,15 @@ ANDROID_ABI=armeabi-v7a ./tools/timeshift/build_ffmpeg_android.sh
 ANDROID_ABI=armeabi-v7a ./tools/timeshift/build_timeshift_android.sh
 ```
 
-Desteklenen ABI'lar `arm64-v8a` ve `armeabi-v7a`dır. Her ABI ayrı build/install klasöründe üretilir; FFmpeg sürümü ve minimal LGPL bileşen seti aynı kalır. ARMv7 yapısı, NEON'u zorunlu tutmayan geniş uyumluluk ayarı kullanır. Native linker bayrakları 16 KB sayfa boyutu uyumluluğunu ister.
+The supported ABIs are `arm64-v8a` and `armeabi-v7a`. Each ABI is built into its own
+build/install folder with the same FFmpeg version and minimal LGPL component set. The ARMv7
+build uses a broad-compatibility setting that doesn't require NEON. The native linker flags
+request 16 KB page size compatibility.
 
-## Host JNI POC doğrulaması
+## Host JNI verification
 
-Sentetik fixture üzerinde gerçek JNI çağrısını yeniden çalıştırmak için önce aynı minimal özelliklerle host FFmpeg derlenir:
+To run the real JNI code against the synthetic fixtures, first build a host FFmpeg with the
+same minimal feature set:
 
 ```bash
 ./tools/timeshift/build_ffmpeg_host.sh
@@ -48,11 +57,17 @@ cmake -S app/src/main/cpp -B build/native-deps/jni-host-minimal -G Ninja \
 cmake --build build/native-deps/jni-host-minimal
 ```
 
-Ardından Windows Gradle test sürecinde `TORCH_TIMESHIFT_POC_ENABLED=true` ve `TORCH_TIMESHIFT_NATIVE_LIBRARY` değişkenleri üretilen `torch_timeshift.dll` dosyasına ayarlanır. Test, `app/src/test/resources/timeshift/synthetic.ts` girdisini gerçek libav JNI koduyla rolling HLS'e dönüştürür; sahte native bridge kullanmaz.
+Then, in the Windows Gradle test process, set `TORCH_TIMESHIFT_POC_ENABLED=true` and point
+`TORCH_TIMESHIFT_NATIVE_LIBRARY` at the generated `torch_timeshift.dll`. The test turns
+`app/src/test/resources/timeshift/synthetic.ts` into rolling HLS through the real libav JNI
+code; it doesn't use a fake native bridge.
 
-## Sentetik fixture
+## Synthetic fixtures
 
-Fixture, telifli yayın içeriği kullanmadan 12 saniyelik `testsrc2` görüntüsü ve sinüs sesiyle üretildi. 320×180/25 fps MPEG-2 video, 2 saniyelik GOP ve 48 kHz MP2 ses içerir. Üretim aracı yalnızca geliştirme makinesindeki FFmpeg CLI'dır; uygulamaya paketlenmez.
+The fixture was generated without any copyrighted broadcast content, from 12 seconds of
+`testsrc2` video and a sine tone. It contains 320×180/25 fps MPEG-2 video with a 2-second
+GOP and 48 kHz MP2 audio. It was produced with the FFmpeg CLI on the development machine
+only; the CLI isn't packaged with the app.
 
 ```bash
 ffmpeg -f lavfi -i 'testsrc2=size=320x180:rate=25' \
@@ -61,20 +76,23 @@ ffmpeg -f lavfi -i 'testsrc2=size=320x180:rate=25' \
   -fflags +bitexact -flags:v +bitexact -flags:a +bitexact synthetic.ts
 ```
 
-Repository fixture SHA-256 değeri: `5912fc2508dc96708131b23cfeb4e8ad150be56e5a3eb07ff26714326ac7ed69`.
+Fixture SHA-256: `5912fc2508dc96708131b23cfeb4e8ad150be56e5a3eb07ff26714326ac7ed69`.
 
-Gerçek IPTV'de yaygın olan stream-copy kombinasyonlarını kapsayan, yine `testsrc2` ve sinüs
-sesiyle üretilmiş 8 saniyelik ek fixture'lar:
+Additional 8-second fixtures, also generated from `testsrc2` and a sine tone, cover the
+stream-copy combinations common in real IPTV:
 
 - `h264-aac.ts`: H.264 + AAC, `04dbe33fe5acb1049abcfe52c335585f78fe6d357056203dbbaeb95d07545a74`
 - `h264-ac3.ts`: H.264 + AC-3, `a7764aa1aec69ea4526a8c557b4a687a42aec5f540b6c4273b36642eca3db1a1`
-- `h264-multi-audio.ts`: H.264 + iki AAC ses akışı, `74ee39dc5aca0abbbc23afc7410bac44a9a3f60a5065a7d41bb10e61c30dc4f3`
-- `h264-aac-data.ts`: H.264 + AAC + ayrı data PID, `c588ab44e788d6be057e977f841d3f3d46e5326e5e70d842814739c305484cf9`
+- `h264-multi-audio.ts`: H.264 + two AAC audio streams, `74ee39dc5aca0abbbc23afc7410bac44a9a3f60a5065a7d41bb10e61c30dc4f3`
+- `h264-aac-data.ts`: H.264 + AAC + a separate data PID, `372be4c388d5efb67374b342b3d5e6bea7fd5dd45c2062e6cda5e385043a3206`
 
-Bu dosyalar yalnızca geliştirme makinesindeki FFmpeg CLI ile üretilir; production FFmpeg
-yapısına encoder/decoder eklenmez. Data PID fixture'ında yalnızca audio/video akışları
-HLS'e map edilir.
+These files are produced only with the FFmpeg CLI on the development machine; no encoders
+or decoders are added to the production FFmpeg build. In the data PID fixture only the
+audio/video streams are mapped to HLS.
 
-## Lisans ve dağıtım
+## License and distribution
 
-FFmpeg bu yapılandırmada LGPL 2.1 veya sonraki sürüm koşullarıyla kullanılır. Uygulama paketinde FFmpeg bildirimi ve LGPL metni bulunur. Dağıtım sırasında bu build scriptleri, kullanılan tam kaynak sürümü ve uygulamaya karşılık gelen yeniden bağlanabilir native nesneler/kaynak erişimi korunmalıdır. Yapılandırmaya GPL/nonfree bileşeni eklenmemelidir.
+In this configuration FFmpeg is used under the LGPL 2.1 or later. The app package includes
+the FFmpeg notice and the LGPL text. When distributing, keep these build scripts, the exact
+source version used and access to the relinkable native objects/sources that match the app.
+No GPL or nonfree components should be added to the configuration.

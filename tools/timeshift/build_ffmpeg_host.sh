@@ -12,7 +12,7 @@ build_dir="${deps_root}/ffmpeg-host-minimal"
 install_dir="${deps_root}/install-host-minimal"
 
 if [[ ! -f "${archive}" || ! -x "${source_dir}/configure" ]]; then
-  echo "Doğrulanmış FFmpeg kaynağı eksik. Önce build_ffmpeg_android.sh çalıştırılmalı." >&2
+  echo "Verified FFmpeg source is missing. Run build_ffmpeg_android.sh first." >&2
   exit 1
 fi
 echo "${FFMPEG_ARCHIVE_SHA256}  ${archive}" | sha256sum --check --strict
@@ -55,4 +55,4 @@ cd "${build_dir}"
 make -j"$(nproc)"
 make install
 
-printf 'Host FFmpeg kuruldu: %s\n' "${install_dir}"
+printf 'Host FFmpeg installed: %s\n' "${install_dir}"

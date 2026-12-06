@@ -16,9 +16,9 @@
         android:name="android.hardware.touchscreen"
         android:required="false" />
 
-    <!-- IPTV kaynakları kullanıcı tanımlı HTTP uç noktaları içerebilir. API 24+ güvenlik
-         davranışı Network Security Config tarafından yönetilir; API 23 geri dönüşü
-         usesCleartextTraffic özniteliğidir. HTTPS güven zinciri değiştirilmez. -->
+    <!-- IPTV sources can point at user-defined HTTP endpoints. On API 24+ this is governed
+         by the Network Security Config; on API 23 the fallback is the
+         usesCleartextTraffic attribute. The HTTPS trust chain is left unchanged. -->
     <application
         android:name=".TorchPlayerApplication"
         android:allowBackup="false"

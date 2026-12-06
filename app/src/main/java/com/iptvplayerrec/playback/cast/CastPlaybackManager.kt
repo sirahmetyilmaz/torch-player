@@ -69,7 +69,7 @@ internal class CastPlaybackManager(
     private var relayStartupSegmentCount: Int? = null
     private val sessionListener = object : SessionManagerListener<CastSession> {
         override fun onSessionStarting(session: CastSession) {
-            // A session may exist before RecTV has loaded anything on it. Do not change local UI yet.
+            // A session may exist before Torch Player has loaded anything on it. Do not change local UI yet.
         }
 
         override fun onSessionStarted(session: CastSession, sessionId: String) {
@@ -444,7 +444,7 @@ internal class CastPlaybackManager(
         if (
             !remotePlaybackActive &&
             pendingRemoteMediaId == null &&
-            shouldRestoreRecTvRemotePlayback(
+            shouldRestoreTorchRemotePlayback(
                 castSessionConnected = castSessionConnected,
                 remoteMediaId = remotePlayer.currentMediaItem?.mediaId,
             )
@@ -485,7 +485,7 @@ internal class CastPlaybackManager(
         const val REMOTE_LOAD_TIMEOUT_MS = 20_000L
         const val CAST_PLAYBACK_ERROR = "Bu yayın Cast cihazında oynatılamadı."
         const val CAST_LIVE_RELAY_ERROR = "Canlı yayın Cast cihazında oynatılamadı."
-        const val LOAD_LOG_TAG = "RecTvCastRelayLoad"
+        const val LOAD_LOG_TAG = "TorchCastRelayLoad"
         fun isRemoteDevice(info: DeviceInfo): Boolean = info.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE
     }
 }

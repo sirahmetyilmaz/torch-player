@@ -88,6 +88,6 @@ class LocalTimeshiftSessionIntegrationTest {
     }
 
     private companion object {
-        const val POC_ENABLED_ENV = "RECTV_TIMESHIFT_POC_ENABLED"
+        const val POC_ENABLED_ENV = "TORCH_TIMESHIFT_POC_ENABLED"
     }
 }

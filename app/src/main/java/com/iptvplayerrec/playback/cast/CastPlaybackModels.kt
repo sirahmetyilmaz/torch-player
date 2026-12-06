@@ -16,15 +16,15 @@ enum class CastContentType {
 fun isCastSupported(contentType: CastContentType): Boolean =
     contentType == CastContentType.MOVIE || contentType == CastContentType.EPISODE
 
-const val RECTV_CAST_MEDIA_ID_PREFIX = "rectv:"
+const val TORCH_CAST_MEDIA_ID_PREFIX = "torch:"
 
-fun isRecTvCastMediaId(mediaId: String?): Boolean =
-    mediaId?.startsWith(RECTV_CAST_MEDIA_ID_PREFIX) == true
+fun isTorchCastMediaId(mediaId: String?): Boolean =
+    mediaId?.startsWith(TORCH_CAST_MEDIA_ID_PREFIX) == true
 
-fun shouldRestoreRecTvRemotePlayback(
+fun shouldRestoreTorchRemotePlayback(
     castSessionConnected: Boolean,
     remoteMediaId: String?,
-): Boolean = castSessionConnected && isRecTvCastMediaId(remoteMediaId)
+): Boolean = castSessionConnected && isTorchCastMediaId(remoteMediaId)
 
 fun shouldActivateRemotePlayback(
     pendingMediaId: String?,

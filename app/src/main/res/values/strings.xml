@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">RecTV</string>
+    <string name="app_name">Torch Player</string>
     <string name="home">Ana Sayfa</string>
     <string name="home_welcome">Bugün ne izlemek istersiniz?</string>
     <string name="home_subtitle">Kütüphanenizdeki canlı yayınlara, filmlere ve dizilere hızlıca ulaşın.</string>
@@ -180,7 +180,7 @@
     <string name="cast_connecting">Cast cihazına bağlanılıyor</string>
     <string name="stop_cast_playback">Yayını durdur</string>
     <string name="cast_relay_channel_name">Canlı yayın aktarımı</string>
-    <string name="cast_relay_notification_title">RecTV</string>
+    <string name="cast_relay_notification_title">Torch Player</string>
     <string name="cast_relay_notification_text">TV\'ye canlı yayın aktarılıyor</string>
     <string name="aspect_ratio">Görüntü modu</string>
     <string name="default_track">Varsayılan</string>

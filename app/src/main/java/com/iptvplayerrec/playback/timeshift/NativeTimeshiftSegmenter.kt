@@ -166,11 +166,11 @@ private object NativeResult {
 
 private object NativeTimeshiftBridge {
     init {
-        (System.getProperty("rectv.timeshift.native.library")
-            ?: System.getenv("RECTV_TIMESHIFT_NATIVE_LIBRARY"))
+        (System.getProperty("torch.timeshift.native.library")
+            ?: System.getenv("TORCH_TIMESHIFT_NATIVE_LIBRARY"))
             .takeIf { !it.isNullOrBlank() }
             ?.let(System::load)
-            ?: System.loadLibrary("rectv_timeshift")
+            ?: System.loadLibrary("torch_timeshift")
     }
 
     external fun createFile(

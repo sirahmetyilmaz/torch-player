@@ -1,4 +1,4 @@
-# RecTV — Teknik notlar
+# Torch Player — Teknik notlar
 
 [← README](../README.md)
 

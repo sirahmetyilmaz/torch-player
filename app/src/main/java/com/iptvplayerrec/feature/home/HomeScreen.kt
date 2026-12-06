@@ -77,7 +77,7 @@ import com.iptvplayerrec.ui.platform.LocalDeviceFormFactor
 import com.iptvplayerrec.ui.platform.tvFocusVisual
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
-import com.iptvplayerrec.ui.theme.RecTvColors
+import com.iptvplayerrec.ui.theme.TorchColors
 import com.iptvplayerrec.ui.theme.TvDimensions
 import kotlinx.coroutines.launch
 
@@ -360,13 +360,13 @@ private fun HeroBanner(content: HeroContent, onOpen: () -> Unit, modifier: Modif
         Box(
             Modifier.fillMaxSize().background(
                 Brush.horizontalGradient(
-                    listOf(RecTvColors.Night, RecTvColors.Night.copy(alpha = 0.75f), Color.Transparent),
+                    listOf(TorchColors.Night, TorchColors.Night.copy(alpha = 0.75f), Color.Transparent),
                 ),
             ),
         )
         Box(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color.Transparent, RecTvColors.VioletDeep.copy(alpha = 0.35f))),
+                Brush.verticalGradient(listOf(Color.Transparent, TorchColors.VioletDeep.copy(alpha = 0.35f))),
             ),
         )
         Row(
@@ -382,8 +382,8 @@ private fun HeroBanner(content: HeroContent, onOpen: () -> Unit, modifier: Modif
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = RecTvColors.Violet.copy(alpha = 0.22f),
-                    contentColor = RecTvColors.Violet,
+                    color = TorchColors.Violet.copy(alpha = 0.22f),
+                    contentColor = TorchColors.Violet,
                 ) {
                     Text(
                         stringResource(
@@ -415,7 +415,7 @@ private fun HeroBanner(content: HeroContent, onOpen: () -> Unit, modifier: Modif
                                 Modifier
                                     .fillMaxHeight()
                                     .fillMaxWidth(p.coerceIn(0f, 1f))
-                                    .background(RecTvColors.Violet),
+                                    .background(TorchColors.Violet),
                             )
                         }
                     }
@@ -424,7 +424,7 @@ private fun HeroBanner(content: HeroContent, onOpen: () -> Unit, modifier: Modif
                 Surface(
                     shape = CircleShape,
                     color = Color.White,
-                    contentColor = RecTvColors.Night,
+                    contentColor = TorchColors.Night,
                 ) {
                     Row(
                         Modifier.padding(start = 12.dp, end = 16.dp, top = 7.dp, bottom = 7.dp),
@@ -625,7 +625,7 @@ private fun androidx.compose.foundation.layout.BoxScope.FavoriteOverlay(
                 contentDescription = stringResource(
                     if (item.isFavorite) R.string.remove_from_favorites else R.string.add_to_favorites,
                 ),
-                tint = if (item.isFavorite) RecTvColors.Pink else Color.White,
+                tint = if (item.isFavorite) TorchColors.Pink else Color.White,
                 modifier = Modifier.size(16.dp),
             )
         }

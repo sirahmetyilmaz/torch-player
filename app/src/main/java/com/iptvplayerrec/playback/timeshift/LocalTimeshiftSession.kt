@@ -410,7 +410,7 @@ class LocalTimeshiftSession(
         const val DEFAULT_SEGMENT_DURATION_SECONDS = 2
         const val PLAYLIST_SAFETY_SEGMENTS = 2L
         const val NANOS_PER_MILLISECOND = 1_000_000L
-        const val FAILURE_LOG_TAG = "RecTvTimeshiftFail"
+        const val FAILURE_LOG_TAG = "TorchTimeshiftFail"
     }
 }
 

@@ -867,7 +867,7 @@ class Media3PlayerController(
         const val NETWORK_TIMEOUT_MS = 15_000
         const val DIRECT_CAPABILITY_PROBE_TIMEOUT_MS = 8_000L
         const val LOCAL_INITIAL_BUFFER_TIMEOUT_MS = 20_000L
-        const val TIMESHIFT_DIAGNOSTIC_TAG = "RecTvTimeshift"
-        const val TIMESHIFT_SELECTION_TAG = "RecTvTimeshiftSelect"
+        const val TIMESHIFT_DIAGNOSTIC_TAG = "TorchTimeshift"
+        const val TIMESHIFT_SELECTION_TAG = "TorchTimeshiftSelect"
     }
 }

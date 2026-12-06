@@ -40,8 +40,8 @@ cmake --build "${build_dir}"
 cp "${ffmpeg_root}/lib/libavutil.so" "${output_dir}/"
 cp "${ffmpeg_root}/lib/libavcodec.so" "${output_dir}/"
 cp "${ffmpeg_root}/lib/libavformat.so" "${output_dir}/"
-cp "${build_dir}/librectv_timeshift.so" "${output_dir}/"
+cp "${build_dir}/libtorch_timeshift.so" "${output_dir}/"
 "${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe" \
-  --strip-unneeded "${output_dir}/librectv_timeshift.so"
+  --strip-unneeded "${output_dir}/libtorch_timeshift.so"
 
 printf 'Android JNI kitaplıkları paketlendi: %s\n' "${output_dir}"

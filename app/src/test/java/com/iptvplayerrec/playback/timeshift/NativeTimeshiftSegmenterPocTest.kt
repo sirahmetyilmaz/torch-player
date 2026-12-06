@@ -19,7 +19,7 @@ class NativeTimeshiftSegmenterPocTest {
     }
 
     private suspend fun verifyFixture(fixture: String) {
-        val root = Files.createTempDirectory("rectv-timeshift-poc")
+        val root = Files.createTempDirectory("torch-timeshift-poc")
         val input = root.resolve(fixture)
         requireNotNull(javaClass.getResourceAsStream("/timeshift/$fixture")).use { source ->
             input.outputStream().use(source::copyTo)
@@ -81,7 +81,7 @@ class NativeTimeshiftSegmenterPocTest {
     }
 
     private companion object {
-        const val POC_ENABLED_ENV = "RECTV_TIMESHIFT_POC_ENABLED"
+        const val POC_ENABLED_ENV = "TORCH_TIMESHIFT_POC_ENABLED"
         val FIXTURES = listOf(
             "synthetic.ts",
             "h264-aac.ts",

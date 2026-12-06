@@ -73,7 +73,7 @@ class CastLiveRelayTest {
     @Test
     fun `relay Cast request uses HLS and contains no provider credential`() {
         val provider = CastMediaRequest(
-            mediaId = "rectv:xtream:7:LIVE:42",
+            mediaId = "torch:xtream:7:LIVE:42",
             playbackUrl = "http://provider.example/live/user/password/42.ts?token=secret",
             mimeType = TS_MIME_TYPE,
             contentType = CastContentType.LIVE,

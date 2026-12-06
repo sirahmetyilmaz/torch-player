@@ -62,7 +62,7 @@ import com.iptvplayerrec.data.search.SearchNormalizer
 import com.iptvplayerrec.ui.components.placeholderBrush
 import com.iptvplayerrec.ui.platform.tvFocusVisual
 import com.iptvplayerrec.ui.theme.AppSpacing
-import com.iptvplayerrec.ui.theme.RecTvColors
+import com.iptvplayerrec.ui.theme.TorchColors
 import java.util.Locale
 
 internal data class CategorySelectorItem(
@@ -394,7 +394,7 @@ private fun CategoryRow(
                 Icon(
                     Icons.Filled.PushPin,
                     contentDescription = stringResource(R.string.pinned),
-                    tint = RecTvColors.Gold,
+                    tint = TorchColors.Gold,
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(6.dp))

@@ -78,7 +78,7 @@ import com.iptvplayerrec.ui.platform.DeviceFormFactor
 import com.iptvplayerrec.ui.platform.LocalDeviceFormFactor
 import com.iptvplayerrec.ui.platform.tvFocusVisual
 import com.iptvplayerrec.ui.theme.AppSpacing
-import com.iptvplayerrec.ui.theme.RecTvColors
+import com.iptvplayerrec.ui.theme.TorchColors
 import com.iptvplayerrec.ui.theme.TvDimensions
 
 /** A fixed filter shown before the provider categories ("All", "Favorites", "Recently added"). */
@@ -258,7 +258,7 @@ private fun PhoneFilterBar(
                         .size(36.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(
-                            Brush.linearGradient(listOf(RecTvColors.VioletDeep, RecTvColors.Pink.copy(alpha = 0.8f))),
+                            Brush.linearGradient(listOf(TorchColors.VioletDeep, TorchColors.Pink.copy(alpha = 0.8f))),
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -471,7 +471,7 @@ private fun RailItem(
                 Icon(
                     Icons.Filled.PushPin,
                     contentDescription = stringResource(R.string.pinned),
-                    tint = RecTvColors.Gold,
+                    tint = TorchColors.Gold,
                     modifier = Modifier.size(14.dp),
                 )
                 Spacer(Modifier.width(6.dp))
@@ -575,7 +575,7 @@ internal fun CatalogFavoriteButton(isFavorite: Boolean, onClick: () -> Unit) {
             contentDescription = stringResource(
                 if (isFavorite) R.string.remove_from_favorites else R.string.add_to_favorites,
             ),
-            tint = if (isFavorite) RecTvColors.Pink else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (isFavorite) TorchColors.Pink else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -590,7 +590,7 @@ internal fun PosterFavoriteButton(isFavorite: Boolean, onClick: () -> Unit, modi
                 contentDescription = stringResource(
                     if (isFavorite) R.string.remove_from_favorites else R.string.add_to_favorites,
                 ),
-                tint = if (isFavorite) RecTvColors.Pink else androidx.compose.ui.graphics.Color.White,
+                tint = if (isFavorite) TorchColors.Pink else androidx.compose.ui.graphics.Color.White,
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -674,7 +674,7 @@ internal fun LiveChannelRow(
                 Icon(
                     Icons.Outlined.Favorite,
                     contentDescription = stringResource(R.string.favorites),
-                    tint = RecTvColors.Pink,
+                    tint = TorchColors.Pink,
                     modifier = Modifier.padding(horizontal = 8.dp).size(20.dp),
                 )
             }

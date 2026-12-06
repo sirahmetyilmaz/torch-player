@@ -10,7 +10,7 @@ import androidx.media3.common.util.UnstableApi
 
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 @Composable
-fun RecTvCastButton(modifier: Modifier = Modifier) {
+fun TorchCastButton(modifier: Modifier = Modifier) {
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         MediaRouteButton(modifier = modifier)
     }

@@ -98,8 +98,8 @@ internal class CastRelayForegroundService : Service() {
     companion object {
         private const val CHANNEL_ID = "cast_live_relay"
         private const val NOTIFICATION_ID = 6021
-        private const val WAKE_LOCK_TAG = "RecTV:CastLiveRelay"
-        private const val WIFI_LOCK_TAG = "RecTV:CastLiveRelayWifi"
+        private const val WAKE_LOCK_TAG = "TorchPlayer:CastLiveRelay"
+        private const val WIFI_LOCK_TAG = "TorchPlayer:CastLiveRelayWifi"
         private const val MAX_LOCK_DURATION_MS = 6L * 60L * 60L * 1_000L
 
         fun start(context: Context) {

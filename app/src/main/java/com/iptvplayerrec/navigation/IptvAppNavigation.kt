@@ -632,7 +632,7 @@ private fun ReminderBanner(modifier: Modifier, onWatch: (com.iptvplayerrec.core.
             androidx.compose.material3.Icon(
                 androidx.compose.material.icons.Icons.Outlined.NotificationsActive,
                 contentDescription = null,
-                tint = com.iptvplayerrec.ui.theme.RecTvColors.Gold,
+                tint = com.iptvplayerrec.ui.theme.TorchColors.Gold,
             )
             androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
             androidx.compose.foundation.layout.Column(Modifier.widthIn(max = 420.dp)) {

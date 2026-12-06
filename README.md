@@ -1,13 +1,13 @@
 <div align="center">
 
-# RecTV
+<img src="docs/banner.png" width="640" alt="Torch Player" />
 
 **Android telefon ve Android TV için modern IPTV oynatıcı**
 
 Kendi M3U / Xtream Codes kaynaklarınızı ekleyin. Canlı TV, film ve dizileri yayın akışı,
 geri izleme ve çoklu kullanıcı desteğiyle tek uygulamada izleyin.
 
-[![Release](https://img.shields.io/github/v/release/sirahmetyilmaz/rectv?label=indir&color=7c6cf2)](https://github.com/sirahmetyilmaz/rectv/releases/latest)
+[![Release](https://img.shields.io/github/v/release/sirahmetyilmaz/torch-player?label=indir&color=7c6cf2)](https://github.com/sirahmetyilmaz/torch-player/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Android%206.0%2B%20%7C%20Android%20TV-3ddc84)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -18,13 +18,13 @@ geri izleme ve çoklu kullanıcı desteğiyle tek uygulamada izleyin.
 
 </div>
 
-> **Not:** RecTV yalnızca bir oynatıcıdır; içinde hiçbir kanal, yayın, abonelik veya içerik
+> **Not:** Torch Player yalnızca bir oynatıcıdır; içinde hiçbir kanal, yayın, abonelik veya içerik
 > yoktur. Kullanıcı, izleme hakkına sahip olduğu kaynakları kendisi ekler.
 
 <details>
 <summary><b>English summary</b></summary>
 
-RecTV is a native Android IPTV player for phones and Android TV, written in Kotlin with
+Torch Player is a native Android IPTV player for phones and Android TV, written in Kotlin with
 Jetpack Compose and Media3. It imports M3U/M3U8 playlists and Xtream Codes accounts, shows an
 XMLTV programme guide with catch-up playback, supports multiple viewer profiles with a kids
 mode, programme reminders, a sleep timer, Chromecast, picture-in-picture and local timeshift
@@ -67,8 +67,8 @@ Blender Foundation'ın Creative Commons lisanslı açık filmleridir (ayrıntıl
 
 ## Kurulum
 
-1. [Releases](https://github.com/sirahmetyilmaz/rectv/releases/latest) sayfasından son
-   `RecTV-vX.Y.Z.apk` dosyasını indirin.
+1. [Releases](https://github.com/sirahmetyilmaz/torch-player/releases/latest) sayfasından son
+   `TorchPlayer-vX.Y.Z.apk` dosyasını indirin.
 2. Telefonda veya Android TV'de "bilinmeyen kaynaklardan yükleme" iznini verip APK'yı açın.
 3. İlk açılışta M3U bağlantınızı veya Xtream Codes bilgilerinizi girin.
 
@@ -109,9 +109,9 @@ JDK 17+ ve Android SDK 37 gerekir.
 İmzalı release için repo köküne (git'e girmeyen) bir `keystore.properties` ekleyin:
 
 ```properties
-storeFile=C:/yol/rectv-release.jks
+storeFile=C:/yol/torch-player-release.jks
 storePassword=...
-keyAlias=rectv
+keyAlias=torch
 keyPassword=...
 ```
 

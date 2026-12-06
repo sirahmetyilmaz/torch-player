@@ -301,7 +301,7 @@ internal class CastLiveRelayServer(
         const val SOCKET_TIMEOUT_MS = 15_000
         const val COPY_BUFFER_BYTES = 64 * 1024
         const val NANOS_PER_MILLISECOND = 1_000_000L
-        const val HTTP_LOG_TAG = "RecTvCastRelayHttp"
+        const val HTTP_LOG_TAG = "TorchCastRelayHttp"
     }
 }
 

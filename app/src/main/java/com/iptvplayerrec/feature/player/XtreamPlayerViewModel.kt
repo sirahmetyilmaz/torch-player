@@ -344,7 +344,7 @@ class XtreamPlayerViewModel(
         }
         controller.configureCast(
             CastMediaRequest(
-                mediaId = "rectv:xtream:$profileId:${castType.name}:$contentId",
+                mediaId = "torch:xtream:$profileId:${castType.name}:$contentId",
                 playbackUrl = playback.url,
                 mimeType = castMimeType(
                     contentType = castType,

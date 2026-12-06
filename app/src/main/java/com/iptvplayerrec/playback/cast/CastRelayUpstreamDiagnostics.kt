@@ -21,6 +21,6 @@ internal class CastRelayUpstreamDiagnosticTracker : TimeshiftUpstreamDiagnosticO
 
     private companion object {
         const val NO_GENERATION = -1
-        const val UPSTREAM_LOG_TAG = "RecTvCastRelayUpstream"
+        const val UPSTREAM_LOG_TAG = "TorchCastRelayUpstream"
     }
 }

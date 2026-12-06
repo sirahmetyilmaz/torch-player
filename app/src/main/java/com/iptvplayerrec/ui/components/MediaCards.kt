@@ -44,7 +44,7 @@ import com.iptvplayerrec.R
 import com.iptvplayerrec.ui.platform.tvFocusVisual
 import com.iptvplayerrec.ui.theme.AppDimensions
 import com.iptvplayerrec.ui.theme.AppSpacing
-import com.iptvplayerrec.ui.theme.RecTvColors
+import com.iptvplayerrec.ui.theme.TorchColors
 import java.util.Locale
 
 /** Deterministic, pleasant gradient so items without artwork still look intentional. */
@@ -135,7 +135,7 @@ fun RatingBadge(rating: Double, modifier: Modifier = Modifier) {
         contentColor = Color.White,
     ) {
         Row(Modifier.padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Star, contentDescription = null, tint = RecTvColors.Gold, modifier = Modifier.size(12.dp))
+            Icon(Icons.Filled.Star, contentDescription = null, tint = TorchColors.Gold, modifier = Modifier.size(12.dp))
             Spacer(Modifier.width(3.dp))
             Text(String.format(Locale.US, "%.1f", rating), style = MaterialTheme.typography.labelSmall)
         }
@@ -147,7 +147,7 @@ fun LiveBadge(modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(6.dp),
-        color = RecTvColors.LiveRed,
+        color = TorchColors.LiveRed,
         contentColor = Color.White,
     ) {
         Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -293,7 +293,7 @@ fun SectionHeader(
             Modifier
                 .size(width = 4.dp, height = 20.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(Brush.verticalGradient(listOf(RecTvColors.Violet, RecTvColors.Pink))),
+                .background(Brush.verticalGradient(listOf(TorchColors.Violet, TorchColors.Pink))),
         )
         Text(
             title,

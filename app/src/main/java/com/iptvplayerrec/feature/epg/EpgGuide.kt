@@ -73,7 +73,7 @@ import com.iptvplayerrec.ui.platform.DeviceFormFactor
 import com.iptvplayerrec.ui.platform.LocalDeviceFormFactor
 import com.iptvplayerrec.ui.platform.tvFocusVisual
 import com.iptvplayerrec.ui.theme.AppSpacing
-import com.iptvplayerrec.ui.theme.RecTvColors
+import com.iptvplayerrec.ui.theme.TorchColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -372,7 +372,7 @@ private fun NowMarker(x: Dp) {
             .offset(x = x)
             .width(2.dp)
             .fillMaxHeight()
-            .background(RecTvColors.LiveRed),
+            .background(TorchColors.LiveRed),
     )
 }
 
@@ -484,7 +484,7 @@ private fun ProgramCell(
             .background(
                 if (airing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
             )
-            .then(if (airing) Modifier.border(1.dp, RecTvColors.Violet.copy(alpha = 0.6f), shape) else Modifier)
+            .then(if (airing) Modifier.border(1.dp, TorchColors.Violet.copy(alpha = 0.6f), shape) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
@@ -495,7 +495,7 @@ private fun ProgramCell(
                         Icons.Outlined.NotificationsActive,
                         contentDescription = stringResource(R.string.reminders),
                         modifier = Modifier.size(14.dp),
-                        tint = RecTvColors.Gold,
+                        tint = TorchColors.Gold,
                     )
                     Spacer(Modifier.width(4.dp))
                 }
@@ -504,7 +504,7 @@ private fun ProgramCell(
                         Icons.Outlined.Replay,
                         contentDescription = stringResource(R.string.catchup_watch),
                         modifier = Modifier.size(14.dp),
-                        tint = RecTvColors.Violet,
+                        tint = TorchColors.Violet,
                     )
                     Spacer(Modifier.width(4.dp))
                 }

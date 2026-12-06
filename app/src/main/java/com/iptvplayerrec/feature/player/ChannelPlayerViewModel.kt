@@ -224,7 +224,7 @@ class ChannelPlayerViewModel(
         }
         controller.configureCast(
             CastMediaRequest(
-                mediaId = "rectv:m3u:${channel.profileId}:${castContentType.name}:${channel.id}",
+                mediaId = "torch:m3u:${channel.profileId}:${castContentType.name}:${channel.id}",
                 playbackUrl = channel.streamUrl,
                 mimeType = castMimeType(
                     contentType = castContentType,

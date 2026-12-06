@@ -1,4 +1,4 @@
-# RecTV yerel timeshift native remux POC
+# Torch Player yerel timeshift native remux POC
 
 Bu doküman yalnızca Phase 6C.1A kanıt çalışmasının yeniden üretim bilgisidir. Player entegrasyonu içermez.
 
@@ -48,7 +48,7 @@ cmake -S app/src/main/cpp -B build/native-deps/jni-host-minimal -G Ninja \
 cmake --build build/native-deps/jni-host-minimal
 ```
 
-Ardından Windows Gradle test sürecinde `RECTV_TIMESHIFT_POC_ENABLED=true` ve `RECTV_TIMESHIFT_NATIVE_LIBRARY` değişkenleri üretilen `rectv_timeshift.dll` dosyasına ayarlanır. Test, `app/src/test/resources/timeshift/synthetic.ts` girdisini gerçek libav JNI koduyla rolling HLS'e dönüştürür; sahte native bridge kullanmaz.
+Ardından Windows Gradle test sürecinde `TORCH_TIMESHIFT_POC_ENABLED=true` ve `TORCH_TIMESHIFT_NATIVE_LIBRARY` değişkenleri üretilen `torch_timeshift.dll` dosyasına ayarlanır. Test, `app/src/test/resources/timeshift/synthetic.ts` girdisini gerçek libav JNI koduyla rolling HLS'e dönüştürür; sahte native bridge kullanmaz.
 
 ## Sentetik fixture
 

@@ -59,7 +59,7 @@ class CastLiveRelayIntegrationTest {
         val root = Files.createTempDirectory("cast-live-relay").toFile()
         val session = CastLiveRelaySession(
             sessionToken = "e".repeat(48),
-            mediaId = "rectv:xtream:1:LIVE:10",
+            mediaId = "torch:xtream:1:LIVE:10",
             relayRoot = root,
             lanAddress = requireNotNull(address),
             ingestor = OkHttpLocalTimeshiftIngestor(OkHttpClient()),
@@ -96,6 +96,6 @@ class CastLiveRelayIntegrationTest {
         .firstOrNull(::isSafeCastRelayAddress)
 
     private companion object {
-        const val POC_ENABLED_ENV = "RECTV_TIMESHIFT_POC_ENABLED"
+        const val POC_ENABLED_ENV = "TORCH_TIMESHIFT_POC_ENABLED"
     }
 }

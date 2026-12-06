@@ -44,20 +44,20 @@ class CastPlaybackModelsTest {
 
     @Test
     fun `device discovery or framework initialization never activates remote playback`() {
-        assertFalse(shouldRestoreRecTvRemotePlayback(false, null))
-        assertFalse(shouldRestoreRecTvRemotePlayback(false, "rectv:xtream:1:LIVE:22"))
-        assertFalse(shouldRestoreRecTvRemotePlayback(true, null))
-        assertFalse(shouldRestoreRecTvRemotePlayback(true, "other-app:movie:42"))
+        assertFalse(shouldRestoreTorchRemotePlayback(false, null))
+        assertFalse(shouldRestoreTorchRemotePlayback(false, "torch:xtream:1:LIVE:22"))
+        assertFalse(shouldRestoreTorchRemotePlayback(true, null))
+        assertFalse(shouldRestoreTorchRemotePlayback(true, "other-app:movie:42"))
         assertEquals(CastConnectionState.LOCAL, CastPlaybackState().connectionState)
     }
 
     @Test
-    fun `only a ready RecTV remote load activates remote playback`() {
-        val mediaId = "rectv:xtream:1:MOVIE:42"
+    fun `only a ready Torch Player remote load activates remote playback`() {
+        val mediaId = "torch:xtream:1:MOVIE:42"
         assertFalse(shouldActivateRemotePlayback(mediaId, mediaId, remoteReady = false))
-        assertFalse(shouldActivateRemotePlayback(mediaId, "rectv:xtream:1:MOVIE:43", remoteReady = true))
+        assertFalse(shouldActivateRemotePlayback(mediaId, "torch:xtream:1:MOVIE:43", remoteReady = true))
         assertTrue(shouldActivateRemotePlayback(mediaId, mediaId, remoteReady = true))
-        assertTrue(shouldRestoreRecTvRemotePlayback(true, mediaId))
+        assertTrue(shouldRestoreTorchRemotePlayback(true, mediaId))
     }
 
     @Test
@@ -131,8 +131,8 @@ class CastPlaybackModelsTest {
 
     @Test
     fun `same media does not create duplicate remote load`() {
-        assertFalse(shouldLoadCastMedia("rectv:xtream:1:MOVIE:10", "rectv:xtream:1:MOVIE:10"))
-        assertTrue(shouldLoadCastMedia("rectv:xtream:1:MOVIE:10", "rectv:xtream:1:MOVIE:11"))
+        assertFalse(shouldLoadCastMedia("torch:xtream:1:MOVIE:10", "torch:xtream:1:MOVIE:10"))
+        assertTrue(shouldLoadCastMedia("torch:xtream:1:MOVIE:10", "torch:xtream:1:MOVIE:11"))
     }
 
     @Test

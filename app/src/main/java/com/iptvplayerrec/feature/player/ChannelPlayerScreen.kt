@@ -124,7 +124,7 @@ import com.iptvplayerrec.data.local.EpgNowNext
 import com.iptvplayerrec.data.epg.EpgPolicy
 import com.iptvplayerrec.feature.epg.formatEpgRange
 import com.iptvplayerrec.feature.epg.formatEpgTime
-import com.iptvplayerrec.feature.cast.RecTvCastButton
+import com.iptvplayerrec.feature.cast.TorchCastButton
 import com.iptvplayerrec.playback.PlaybackErrorType
 import com.iptvplayerrec.playback.PlaybackMediaInfo
 import com.iptvplayerrec.playback.PlaybackRecoveryUiState
@@ -1073,7 +1073,7 @@ private fun PlayerTopBar(
         }
         // The TV is a cast receiver, not a sender; Cast is not initialized there.
         if (contentType != PlayerContentType.LIVE && LocalDeviceFormFactor.current != DeviceFormFactor.TELEVISION) {
-            RecTvCastButton(Modifier.tvFocusVisual().size(48.dp))
+            TorchCastButton(Modifier.tvFocusVisual().size(48.dp))
         }
         if (isRemotePlayback) {
             TextButton(onClick = onStopCasting, modifier = Modifier.tvFocusVisual()) {

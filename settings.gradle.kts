@@ -14,6 +14,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "IPTV Player"
+rootProject.name = "Torch Player"
 include(":app")
 

@@ -1,6 +1,8 @@
 package com.iptvplayerrec.feature.library
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +25,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Favorite
@@ -33,6 +38,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,9 +103,11 @@ internal fun CatalogLayout(
     searchLabel: String,
     onSearchChange: (String) -> Unit,
     quickFilters: List<QuickFilter>,
-    categories: List<CategorySelectorItem>,
+    categories: ArrangedCategories,
     selectedCategoryId: String?,
     onCategorySelected: (String) -> Unit,
+    onToggleCategoryPinned: (String) -> Unit,
+    onSetCategoryHidden: (String, Boolean) -> Unit,
     channelSort: ChannelSortOrder?,
     onToggleSort: () -> Unit,
     modifier: Modifier = Modifier,
@@ -114,6 +124,8 @@ internal fun CatalogLayout(
                 categories = categories,
                 selectedCategoryId = selectedCategoryId,
                 onCategorySelected = onCategorySelected,
+                onToggleCategoryPinned = onToggleCategoryPinned,
+                onSetCategoryHidden = onSetCategoryHidden,
             )
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 TvCatalogToolbar(icon, title, countText, search, searchLabel, onSearchChange) {
@@ -147,7 +159,7 @@ internal fun CatalogLayout(
             )
             PhoneFilterBar(
                 quickFilters = quickFilters,
-                categories = categories,
+                categories = categories.visible,
                 selectedCategoryId = selectedCategoryId,
                 onOpenCategories = { categorySheetOpen = true },
                 onClearCategory = clearCategory,
@@ -171,6 +183,8 @@ internal fun CatalogLayout(
                 }
             },
             onDismiss = { categorySheetOpen = false },
+            onTogglePinned = onToggleCategoryPinned,
+            onSetHidden = onSetCategoryHidden,
         )
     }
 }
@@ -300,10 +314,13 @@ private fun StripChip(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun TvCategoryRail(
     quickFilters: List<QuickFilter>,
-    categories: List<CategorySelectorItem>,
+    categories: ArrangedCategories,
     selectedCategoryId: String?,
     onCategorySelected: (String) -> Unit,
+    onToggleCategoryPinned: (String) -> Unit,
+    onSetCategoryHidden: (String, Boolean) -> Unit,
 ) {
+    var hiddenExpanded by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
         modifier = Modifier
             .width(TvDimensions.categoryRailWidth)
@@ -313,42 +330,146 @@ private fun TvCategoryRail(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         items(quickFilters, key = { "quick-${it.key}" }) { filter ->
-            RailItem(filter.label, null, filter.selected, filter.onClick)
+            RailItem(filter.label, null, filter.selected, pinned = false, onClick = filter.onClick)
         }
-        if (categories.isNotEmpty()) {
+        if (categories.visible.isNotEmpty()) {
             item(key = "rail-divider") {
                 Column {
                     HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     Text(
                         stringResource(R.string.categories).uppercase(),
-                        modifier = Modifier.padding(start = 12.dp, bottom = 6.dp),
+                        modifier = Modifier.padding(start = 12.dp),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        stringResource(R.string.category_long_press_hint_tv),
+                        modifier = Modifier.padding(start = 12.dp, bottom = 6.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                     )
                 }
             }
         }
-        items(categories, key = { "category-${it.id}" }) { category ->
-            RailItem(category.name, category.contentCount, category.id == selectedCategoryId) {
-                onCategorySelected(category.id)
+        items(categories.visible, key = { "category-${it.id}" }) { category ->
+            val pinned = category.id in categories.pinnedIds
+            var menuOpen by remember { mutableStateOf(false) }
+            Box {
+                RailItem(
+                    label = category.name,
+                    count = category.contentCount,
+                    selected = category.id == selectedCategoryId,
+                    pinned = pinned,
+                    onClick = { onCategorySelected(category.id) },
+                    onLongClick = { menuOpen = true },
+                )
+                CategoryActionsMenu(
+                    expanded = menuOpen,
+                    pinned = pinned,
+                    onDismiss = { menuOpen = false },
+                    onTogglePinned = { onToggleCategoryPinned(category.id) },
+                    onHide = { onSetCategoryHidden(category.id, true) },
+                )
+            }
+        }
+        if (categories.hidden.isNotEmpty()) {
+            item(key = "rail-hidden-toggle") {
+                Column {
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    RailItem(
+                        label = stringResource(R.string.hidden_categories_count, categories.hidden.size),
+                        count = null,
+                        selected = false,
+                        pinned = false,
+                        dimmed = true,
+                        onClick = { hiddenExpanded = !hiddenExpanded },
+                    )
+                }
+            }
+            if (hiddenExpanded) {
+                items(categories.hidden, key = { "hidden-${it.id}" }) { category ->
+                    RailItem(
+                        label = stringResource(R.string.show_category, category.name),
+                        count = category.contentCount,
+                        selected = false,
+                        pinned = false,
+                        dimmed = true,
+                        onClick = { onSetCategoryHidden(category.id, false) },
+                    )
+                }
             }
         }
     }
 }
 
+/** Pin / hide actions for one category, opened by a long press (D-pad OK held on TV). */
 @Composable
-private fun RailItem(label: String, count: Int?, selected: Boolean, onClick: () -> Unit) {
+internal fun CategoryActionsMenu(
+    expanded: Boolean,
+    pinned: Boolean,
+    onDismiss: () -> Unit,
+    onTogglePinned: () -> Unit,
+    onHide: () -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text(stringResource(if (pinned) R.string.unpin_category else R.string.pin_category)) },
+            leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+            onClick = {
+                onDismiss()
+                onTogglePinned()
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.hide_category)) },
+            leadingIcon = { Icon(Icons.Outlined.VisibilityOff, contentDescription = null) },
+            onClick = {
+                onDismiss()
+                onHide()
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RailItem(
+    label: String,
+    count: Int?,
+    selected: Boolean,
+    pinned: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    dimmed: Boolean = false,
+) {
+    val shape = RoundedCornerShape(12.dp)
     Surface(
-        onClick = onClick,
-        modifier = Modifier.tvFocusVisual().fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .tvFocusVisual()
+            .fillMaxWidth()
+            .clip(shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = shape,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        contentColor = when {
+            selected -> MaterialTheme.colorScheme.onPrimaryContainer
+            dimmed -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> MaterialTheme.colorScheme.onSurface
+        },
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (selected) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
                 Spacer(Modifier.width(8.dp))
+            }
+            if (pinned) {
+                Icon(
+                    Icons.Filled.PushPin,
+                    contentDescription = stringResource(R.string.pinned),
+                    tint = RecTvColors.Gold,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(6.dp))
             }
             Text(
                 label,

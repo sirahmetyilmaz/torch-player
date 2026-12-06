@@ -31,6 +31,7 @@ import com.iptvplayerrec.playback.WatchProgressPolicy
 import com.iptvplayerrec.playback.WatchProgressContentType
 import com.iptvplayerrec.feature.home.HomeLanguagePolicy
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayInputStream
 import org.junit.After
@@ -449,6 +450,35 @@ class XtreamRepositoryDatabaseTest {
             page(database.xtreamDao().pagingLive(profileId, null, "", false, alphabetical = true)).map { it.name },
         )
         assertEquals("Alfa", sorted.adjacentLive(profileId, 4, LiveBrowseContext(), LiveChannelDirection.NEXT)?.name)
+    }
+
+    @Test
+    fun `user hidden categories drop out of counts, lists and zapping`() = runBlocking {
+        val hidden = kotlinx.coroutines.flow.MutableStateFlow(emptySet<String>())
+        val repo = XtreamRepository(
+            database, service, FakeCipher(),
+            userHiddenCategories = { _, type -> hidden.map { if (type == ContentType.LIVE) it else emptySet() } },
+        )
+        val template = service.catalog.liveStreams.single()
+        service.catalog = service.catalog.copy(
+            liveStreams = listOf(
+                template.copy(providerStreamId = 1, name = "Spor 1", providerCategoryId = "10"),
+                template.copy(providerStreamId = 2, name = "Haber", providerCategoryId = "11"),
+                template.copy(providerStreamId = 3, name = "Spor 2", providerCategoryId = "10"),
+            ),
+        )
+        val profileId = repo.addSource("Gizli", "http://example.test", "user", "pass")
+        repo.refresh(profileId) {}
+        assertEquals(3, repo.count(profileId, ContentType.LIVE, null).first())
+
+        hidden.value = setOf("11")
+        assertEquals(2, repo.count(profileId, ContentType.LIVE, null).first())
+        assertEquals("Spor 2", repo.adjacentLive(profileId, 1, LiveBrowseContext(), LiveChannelDirection.NEXT)?.name)
+        // Hidden categories stay listed so the user can bring them back.
+        assertEquals(listOf("10", "11"), repo.categories(profileId, ContentType.LIVE).first().map { it.providerCategoryId })
+
+        hidden.value = emptySet()
+        assertEquals(3, repo.count(profileId, ContentType.LIVE, null).first())
     }
 
     private suspend fun loadLive(profileId: Long, favorites: Boolean = false): List<XtreamLiveListItem> =

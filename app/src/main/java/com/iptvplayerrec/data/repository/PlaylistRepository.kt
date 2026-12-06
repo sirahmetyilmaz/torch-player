@@ -65,6 +65,8 @@ class PlaylistRepository(
     private val batchSize: Int = DEFAULT_BATCH_SIZE,
     private val hideAdultContent: StateFlow<Boolean> = MutableStateFlow(false),
     private val channelSort: StateFlow<ChannelSortOrder> = MutableStateFlow(ChannelSortOrder.ALPHABETICAL),
+    /** Group names the user chose to hide, per profile and section. */
+    private val userHiddenCategories: (Long, ContentType) -> Flow<Set<String>> = { _, _ -> flowOf(emptySet()) },
 ) {
     init {
         require(batchSize in 100..5_000)
@@ -84,8 +86,16 @@ class PlaylistRepository(
             if (hideAdult) categories.filterNot { AdultContentPolicy.isAdultCategory(it.name) } else categories
         }
 
-    /** Group names to exclude from every list; a sentinel-only list when the filter is off. */
+    /**
+     * Group names to exclude from every list: +18 groups while that filter is on, plus the
+     * groups the user hid. A sentinel-only list when nothing is excluded.
+     */
     private fun adultGroups(profileId: Long, contentType: ContentType): Flow<List<String>> =
+        combine(adultOnlyGroups(profileId, contentType), userHiddenCategories(profileId, contentType)) { adult, hidden ->
+            mergeExclusions(adult, hidden)
+        }.distinctUntilChanged()
+
+    private fun adultOnlyGroups(profileId: Long, contentType: ContentType): Flow<List<String>> =
         hideAdultContent.flatMapLatest { hideAdult ->
             if (!hideAdult) {
                 flowOf(NO_CATEGORY_EXCLUSIONS)

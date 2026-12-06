@@ -44,7 +44,7 @@ fun ChannelLibraryScreen(
 ) {
     val isTv = LocalDeviceFormFactor.current == DeviceFormFactor.TELEVISION
     val posterWidth = if (isTv) TvDimensions.posterWidth else AppDimensions.posterWidth
-    val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val categories by viewModel.arrangedCategories.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val favoriteOnly by viewModel.favoriteOnly.collectAsStateWithLifecycle()
@@ -70,7 +70,9 @@ fun ChannelLibraryScreen(
             ),
             QuickFilter("favorites", stringResource(R.string.favorites), favoriteOnly, viewModel::selectFavorites),
         ),
-        categories = categories.map { CategorySelectorItem(it.name, it.name, it.channelCount) },
+        categories = categories,
+        onToggleCategoryPinned = viewModel::toggleCategoryPinned,
+        onSetCategoryHidden = viewModel::setCategoryHidden,
         selectedCategoryId = selectedCategory,
         onCategorySelected = viewModel::selectCategory,
         channelSort = if (section == LibrarySection.LIVE) channelSort else null,

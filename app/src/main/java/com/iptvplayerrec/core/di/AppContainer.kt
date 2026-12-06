@@ -28,6 +28,7 @@ interface AppContainer {
     val activeProfileStore: ActiveProfileStore
     val contentFilterStore: ContentFilterStore
     val displayPreferencesStore: DisplayPreferencesStore
+    val categoryPreferencesStore: com.iptvplayerrec.core.settings.CategoryPreferencesStore
     fun createPlayerController(): PlayerController
     fun createDirectPlayerController(): PlayerController
 }
@@ -43,6 +44,9 @@ class DefaultAppContainer(
     }
     override val displayPreferencesStore: DisplayPreferencesStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         DisplayPreferencesStore(applicationContext)
+    }
+    override val categoryPreferencesStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        com.iptvplayerrec.core.settings.CategoryPreferencesStore(applicationContext)
     }
     private val database by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         IptvDatabase.create(applicationContext)
@@ -63,6 +67,7 @@ class DefaultAppContainer(
             playlistHttpClient,
             hideAdultContent = contentFilterStore.hideAdultContent,
             channelSort = displayPreferencesStore.channelSort,
+            userHiddenCategories = categoryPreferencesStore::hiddenCategories,
         )
     }
 
@@ -77,6 +82,7 @@ class DefaultAppContainer(
             credentialCipher,
             hideAdultContent = contentFilterStore.hideAdultContent,
             channelSort = displayPreferencesStore.channelSort,
+            userHiddenCategories = categoryPreferencesStore::hiddenCategories,
         )
     }
 

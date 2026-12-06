@@ -15,4 +15,10 @@ enum class ChannelSortOrder {
 }
 
 /** Sort key for channels without a provider position, so they sort after numbered ones. */
+/** Joins +18 and user-hidden exclusions, keeping the DAO's sentinel only when both are empty. */
+internal fun mergeExclusions(adult: List<String>, hidden: Set<String>): List<String> =
+    (adult.filterNot { it in com.iptvplayerrec.data.local.NO_CATEGORY_EXCLUSIONS } + hidden)
+        .distinct()
+        .ifEmpty { com.iptvplayerrec.data.local.NO_CATEGORY_EXCLUSIONS }
+
 internal const val UNORDERED_POSITION: Long = Int.MAX_VALUE.toLong()

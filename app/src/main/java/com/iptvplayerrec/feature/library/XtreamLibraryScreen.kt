@@ -56,7 +56,7 @@ fun XtreamLibraryScreen(
     val search by viewModel.search.collectAsStateWithLifecycle()
     val favoriteOnly by viewModel.favoriteOnly.collectAsStateWithLifecycle()
     val recentlyAddedOnly by viewModel.recentlyAddedOnly.collectAsStateWithLifecycle()
-    val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val categories by viewModel.arrangedCategories.collectAsStateWithLifecycle()
     val count by viewModel.contentCount.collectAsStateWithLifecycle()
     val syncStage by viewModel.syncStage.collectAsStateWithLifecycle()
     val channelSort by viewModel.channelSort.collectAsStateWithLifecycle()
@@ -93,7 +93,9 @@ fun XtreamLibraryScreen(
         searchLabel = sectionSearchLabel(section),
         onSearchChange = viewModel::setSearch,
         quickFilters = quickFilters,
-        categories = categories.map { CategorySelectorItem(it.providerCategoryId, it.name, it.contentCount) },
+        categories = categories,
+        onToggleCategoryPinned = viewModel::toggleCategoryPinned,
+        onSetCategoryHidden = viewModel::setCategoryHidden,
         selectedCategoryId = category,
         onCategorySelected = viewModel::selectCategory,
         channelSort = if (section == LibrarySection.LIVE) channelSort else null,

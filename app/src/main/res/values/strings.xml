@@ -272,4 +272,15 @@
     <string name="category_order_alphabetical">A-Z</string>
     <string name="category_order_largest">En dolu</string>
     <string name="no_matching_categories">Eşleşen kategori yok</string>
+    <string name="category_long_press_hint">Basılı tut: sabitle / gizle</string>
+    <string name="category_long_press_hint_tv">OK tuşunu basılı tut: sabitle / gizle</string>
+    <string name="pin_category">Başa sabitle</string>
+    <string name="unpin_category">Sabitlemeyi kaldır</string>
+    <string name="hide_category">Kategoriyi gizle</string>
+    <string name="unhide_category">Göster</string>
+    <string name="show_category">Göster: %1$s</string>
+    <string name="pinned">Sabitlendi</string>
+    <string name="pinned_categories">Sabitlenenler</string>
+    <string name="other_categories">Diğer kategoriler</string>
+    <string name="hidden_categories_count">Gizlenen kategoriler (%1$d)</string>
 </resources>

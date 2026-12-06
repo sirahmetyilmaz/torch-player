@@ -67,6 +67,8 @@ class XtreamRepository(
     private val credentialCipher: CredentialCipher,
     private val hideAdultContent: StateFlow<Boolean> = MutableStateFlow(false),
     private val channelSort: StateFlow<ChannelSortOrder> = MutableStateFlow(ChannelSortOrder.ALPHABETICAL),
+    /** Category ids the user chose to hide, per profile and section. */
+    private val userHiddenCategories: (Long, ContentType) -> Flow<Set<String>> = { _, _ -> flowOf(emptySet()) },
 ) {
     private val epgWriter = EpgCacheWriter(database)
     private val dao = database.xtreamDao()
@@ -358,8 +360,16 @@ class XtreamRepository(
         ContentType.UNKNOWN -> error("UNKNOWN has no Xtream category endpoint")
     }
 
-    /** Provider category ids to exclude from every list; a sentinel-only list when the filter is off. */
+    /**
+     * Provider category ids to exclude from every list: +18 categories while that filter is on,
+     * plus the categories the user hid. A sentinel-only list when nothing is excluded.
+     */
     private fun adultCategoryIds(profileId: Long, type: ContentType): Flow<List<String>> =
+        combine(adultOnlyCategoryIds(profileId, type), userHiddenCategories(profileId, type)) { adult, hidden ->
+            mergeExclusions(adult, hidden)
+        }.distinctUntilChanged()
+
+    private fun adultOnlyCategoryIds(profileId: Long, type: ContentType): Flow<List<String>> =
         hideAdultContent.flatMapLatest { hideAdult ->
             if (!hideAdult) {
                 flowOf(NO_CATEGORY_EXCLUSIONS)

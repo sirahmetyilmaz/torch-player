@@ -10,6 +10,7 @@ import com.iptvplayerrec.data.local.ChannelListItem
 import com.iptvplayerrec.data.epg.epgMinuteClock
 import com.iptvplayerrec.data.local.PlaylistProfileEntity
 import com.iptvplayerrec.data.m3u.ContentType
+import com.iptvplayerrec.core.settings.CategoryPreferencesStore
 import com.iptvplayerrec.core.settings.DisplayPreferencesStore
 import com.iptvplayerrec.data.repository.ChannelSortOrder
 import com.iptvplayerrec.data.repository.PlaylistRepository
@@ -39,6 +40,7 @@ class ChannelLibraryViewModel(
     private val repository: PlaylistRepository,
     val profileId: Long,
     private val displayPreferences: DisplayPreferencesStore,
+    private val categoryPreferences: CategoryPreferencesStore,
 ) : ViewModel() {
     val channelSort: StateFlow<ChannelSortOrder> = displayPreferences.channelSort
     fun toggleChannelSort() = displayPreferences.setChannelSort(channelSort.value.toggled())
@@ -63,6 +65,43 @@ class ChannelLibraryViewModel(
     val categories: StateFlow<List<ChannelCategory>> = selectedSection
         .flatMapLatest { repository.observeCategories(profileId, it.contentType) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Categories as the screens show them: hidden ones split off, pinned ones first. */
+    internal val arrangedCategories: StateFlow<ArrangedCategories> = selectedSection.flatMapLatest { section ->
+        combine(
+            categories,
+            categoryPreferences.pinnedCategories(profileId, section.contentType),
+            categoryPreferences.hiddenCategories(profileId, section.contentType),
+        ) { list, pinned, hidden ->
+            arrangeCategories(list.map { CategorySelectorItem(it.name, it.name, it.channelCount) }, pinned, hidden)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ArrangedCategories())
+
+    init {
+        restoreLastCategory()
+    }
+
+    fun toggleCategoryPinned(categoryId: String) {
+        val type = selectedSection.value.contentType
+        categoryPreferences.setPinned(profileId, type, categoryId, categoryId !in categoryPreferences.pinnedNow(profileId, type))
+    }
+
+    fun setCategoryHidden(categoryId: String, hidden: Boolean) {
+        categoryPreferences.setHidden(profileId, selectedSection.value.contentType, categoryId, hidden)
+        if (hidden && selectedCategory.value == categoryId) selectAll()
+    }
+
+    /** Reopens the category the user last picked in this section, unless it was hidden since. */
+    private fun restoreLastCategory() {
+        val type = selectedSection.value.contentType
+        val last = categoryPreferences.lastCategory(profileId, type)
+            ?.takeIf { it !in categoryPreferences.hiddenNow(profileId, type) }
+        selectedCategory.value = last
+        favoriteOnly.value = false
+    }
+
+    private fun rememberCategory(categoryId: String?) =
+        categoryPreferences.setLastCategory(profileId, selectedSection.value.contentType, categoryId)
 
     val contentCount: StateFlow<Int> = combine(
         selectedSection,
@@ -97,20 +136,23 @@ class ChannelLibraryViewModel(
 
     fun setSearch(value: String) { search.value = value }
     fun selectAll() {
+        rememberCategory(null)
         selectedCategory.value = null
         favoriteOnly.value = false
     }
     fun selectFavorites() {
+        rememberCategory(null)
         selectedCategory.value = null
         favoriteOnly.value = true
     }
     fun selectCategory(value: String) {
+        rememberCategory(value)
         favoriteOnly.value = false
         selectedCategory.value = value
     }
     fun setSection(value: LibrarySection) {
         selectedSection.value = value
-        selectAll()
+        restoreLastCategory()
     }
 
     fun applyEntryContext(context: CatalogEntryContext) {
@@ -121,7 +163,7 @@ class ChannelLibraryViewModel(
         when (val filter = context.filter) {
             CatalogInitialFilter.All,
             CatalogInitialFilter.RecentlyAdded,
-            -> selectAll()
+            -> restoreLastCategory()
             CatalogInitialFilter.Favorites -> selectFavorites()
             is CatalogInitialFilter.ProviderCategory -> selectCategory(filter.categoryId)
         }
@@ -162,9 +204,10 @@ class ChannelLibraryViewModel(
         private val repository: PlaylistRepository,
         private val profileId: Long,
         private val displayPreferences: DisplayPreferencesStore,
+        private val categoryPreferences: CategoryPreferencesStore,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            ChannelLibraryViewModel(repository, profileId, displayPreferences) as T
+            ChannelLibraryViewModel(repository, profileId, displayPreferences, categoryPreferences) as T
     }
 }

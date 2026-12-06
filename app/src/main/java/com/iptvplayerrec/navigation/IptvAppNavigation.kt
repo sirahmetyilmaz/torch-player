@@ -136,6 +136,7 @@ fun IptvAppNavigation(
                         container.playlistRepository,
                         profileId,
                         container.displayPreferencesStore,
+                        container.categoryPreferencesStore,
                     ),
                 )
             } else null
@@ -147,6 +148,7 @@ fun IptvAppNavigation(
                         container.xtreamRepository,
                         profileId,
                         container.displayPreferencesStore,
+                        container.categoryPreferencesStore,
                     ),
                 )
             } else null

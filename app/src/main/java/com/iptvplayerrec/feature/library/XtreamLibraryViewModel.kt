@@ -11,6 +11,7 @@ import com.iptvplayerrec.data.local.SeriesListItem
 import com.iptvplayerrec.data.local.XtreamCategoryItem
 import com.iptvplayerrec.data.local.XtreamLiveListItem
 import com.iptvplayerrec.data.epg.epgMinuteClock
+import com.iptvplayerrec.core.settings.CategoryPreferencesStore
 import com.iptvplayerrec.core.settings.DisplayPreferencesStore
 import com.iptvplayerrec.data.repository.ChannelSortOrder
 import com.iptvplayerrec.data.repository.PlaylistRepository
@@ -79,6 +80,7 @@ class XtreamLibraryViewModel(
     private val repository: XtreamRepository,
     val profileId: Long,
     private val displayPreferences: DisplayPreferencesStore,
+    private val categoryPreferences: CategoryPreferencesStore,
 ) : ViewModel() {
     val channelSort: StateFlow<ChannelSortOrder> = displayPreferences.channelSort
     fun toggleChannelSort() = displayPreferences.setChannelSort(channelSort.value.toggled())
@@ -99,6 +101,48 @@ class XtreamLibraryViewModel(
     val categories: StateFlow<List<XtreamCategoryItem>> = selectedSection.flatMapLatest { section ->
         repository.categories(profileId, section.contentType).map { list -> list.filter { it.contentCount > 0 } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Categories as the screens show them: hidden ones split off, pinned ones first. */
+    internal val arrangedCategories: StateFlow<ArrangedCategories> = selectedSection.flatMapLatest { section ->
+        combine(
+            categories,
+            categoryPreferences.pinnedCategories(profileId, section.contentType),
+            categoryPreferences.hiddenCategories(profileId, section.contentType),
+        ) { list, pinned, hidden ->
+            arrangeCategories(
+                list.map { CategorySelectorItem(it.providerCategoryId, it.name, it.contentCount) },
+                pinned,
+                hidden,
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ArrangedCategories())
+
+    init {
+        restoreLastCategory()
+    }
+
+    fun toggleCategoryPinned(categoryId: String) {
+        val type = selectedSection.value.contentType
+        categoryPreferences.setPinned(profileId, type, categoryId, categoryId !in categoryPreferences.pinnedNow(profileId, type))
+    }
+
+    fun setCategoryHidden(categoryId: String, hidden: Boolean) {
+        categoryPreferences.setHidden(profileId, selectedSection.value.contentType, categoryId, hidden)
+        if (hidden && selectedCategory.value == categoryId) selectAll()
+    }
+
+    /** Reopens the category the user last picked in this section, unless it was hidden since. */
+    private fun restoreLastCategory() {
+        val type = selectedSection.value.contentType
+        val last = categoryPreferences.lastCategory(profileId, type)
+            ?.takeIf { it !in categoryPreferences.hiddenNow(profileId, type) }
+        selectedCategory.value = last
+        favoriteOnly.value = false
+        recentlyAddedOnly.value = false
+    }
+
+    private fun rememberCategory(categoryId: String?) =
+        categoryPreferences.setLastCategory(profileId, selectedSection.value.contentType, categoryId)
 
     val contentCount: StateFlow<Int> = combine(
         selectedSection,
@@ -137,25 +181,29 @@ class XtreamLibraryViewModel(
 
     fun setSection(section: LibrarySection) {
         selectedSection.value = section
-        selectAll()
+        restoreLastCategory()
     }
     fun setSearch(value: String) { search.value = value }
     fun selectAll() {
+        rememberCategory(null)
         selectedCategory.value = null
         favoriteOnly.value = false
         recentlyAddedOnly.value = false
     }
     fun selectFavorites() {
+        rememberCategory(null)
         selectedCategory.value = null
         favoriteOnly.value = true
         recentlyAddedOnly.value = false
     }
     fun selectRecentlyAdded() {
+        rememberCategory(null)
         selectedCategory.value = null
         favoriteOnly.value = false
         recentlyAddedOnly.value = true
     }
     fun selectCategory(categoryId: String) {
+        rememberCategory(categoryId)
         selectedCategory.value = categoryId
         favoriteOnly.value = false
         recentlyAddedOnly.value = false
@@ -167,10 +215,10 @@ class XtreamLibraryViewModel(
         selectedSection.value = context.section
         search.value = ""
         when (val filter = context.filter) {
-            CatalogInitialFilter.All -> selectAll()
+            CatalogInitialFilter.All -> restoreLastCategory()
             CatalogInitialFilter.Favorites -> selectFavorites()
             CatalogInitialFilter.RecentlyAdded -> {
-                if (context.section == LibrarySection.LIVE) selectAll() else selectRecentlyAdded()
+                if (context.section == LibrarySection.LIVE) restoreLastCategory() else selectRecentlyAdded()
             }
             is CatalogInitialFilter.ProviderCategory -> selectCategory(filter.categoryId)
         }
@@ -220,9 +268,10 @@ class XtreamLibraryViewModel(
         private val repository: XtreamRepository,
         private val profileId: Long,
         private val displayPreferences: DisplayPreferencesStore,
+        private val categoryPreferences: CategoryPreferencesStore,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            XtreamLibraryViewModel(playlistRepository, repository, profileId, displayPreferences) as T
+            XtreamLibraryViewModel(playlistRepository, repository, profileId, displayPreferences, categoryPreferences) as T
     }
 }

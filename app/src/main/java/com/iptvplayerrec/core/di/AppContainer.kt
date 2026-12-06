@@ -29,6 +29,7 @@ interface AppContainer {
     val contentFilterStore: ContentFilterStore
     val displayPreferencesStore: DisplayPreferencesStore
     val categoryPreferencesStore: com.iptvplayerrec.core.settings.CategoryPreferencesStore
+    val parentalLockStore: com.iptvplayerrec.core.settings.ParentalLockStore
     fun createPlayerController(): PlayerController
     fun createDirectPlayerController(): PlayerController
 }
@@ -44,6 +45,9 @@ class DefaultAppContainer(
     }
     override val displayPreferencesStore: DisplayPreferencesStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         DisplayPreferencesStore(applicationContext)
+    }
+    override val parentalLockStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        com.iptvplayerrec.core.settings.ParentalLockStore(applicationContext)
     }
     override val categoryPreferencesStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         com.iptvplayerrec.core.settings.CategoryPreferencesStore(applicationContext)

@@ -115,6 +115,7 @@ fun HomeScreen(
     val series by viewModel.seriesItems.collectAsStateWithLifecycle()
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
     val recentLiveChannels by viewModel.recentLiveChannels.collectAsStateWithLifecycle()
+    val myList by viewModel.myListItems.collectAsStateWithLifecycle()
     var pendingContinueWatchingRemoval by remember { mutableStateOf<ContinueWatchingItem?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -168,6 +169,21 @@ fun HomeScreen(
                         items = continueWatching,
                         onOpen = onOpenContinueWatching,
                         onRemove = { pendingContinueWatchingRemoval = it },
+                        focusedKey = focusedItemKey,
+                        onFocused = onFocused,
+                        claimInitialFocus = claimInitialFocus,
+                    )
+                }
+            }
+            if (myList.isNotEmpty()) {
+                item(key = "my-list") {
+                    PosterSection(
+                        title = stringResource(R.string.my_list),
+                        items = myList,
+                        onShowAll = null,
+                        onOpen = { onOpenItem(it, null) },
+                        onFavorite = viewModel::toggleFavorite,
+                        keyPrefix = "mylist",
                         focusedKey = focusedItemKey,
                         onFocused = onFocused,
                         claimInitialFocus = claimInitialFocus,
@@ -563,7 +579,7 @@ private fun LiveSection(
 private fun PosterSection(
     title: String,
     items: List<HomePreviewItem>,
-    onShowAll: () -> Unit,
+    onShowAll: (() -> Unit)?,
     onOpen: (HomePreviewItem) -> Unit,
     onFavorite: (HomePreviewItem) -> Unit,
     keyPrefix: String,
@@ -574,12 +590,16 @@ private fun PosterSection(
     val isTv = LocalDeviceFormFactor.current == DeviceFormFactor.TELEVISION
     val posterWidth = if (isTv) TvDimensions.posterWidth else AppDimensions.posterWidth
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader(title, actionLabel = stringResource(R.string.show_all), onAction = onShowAll)
+        SectionHeader(
+            title,
+            actionLabel = onShowAll?.let { stringResource(R.string.show_all) },
+            onAction = onShowAll,
+        )
         LazyRow(
             contentPadding = PaddingValues(horizontal = AppSpacing.screen),
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.card),
         ) {
-            items(items, key = { "$keyPrefix-${it.id}" }) { item ->
+            items(items, key = { "$keyPrefix-${it.javaClass.simpleName}-${it.id}" }) { item ->
                 PosterCard(
                     title = item.name,
                     imageUrl = item.imageUrl,

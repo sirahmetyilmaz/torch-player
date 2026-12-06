@@ -121,6 +121,16 @@ class PlaylistRepository(
 
     suspend fun getChannel(channelId: Long): ChannelEntity? = dao.getChannel(channelId)
 
+    /** Programs of one channel overlapping the guide window. */
+    fun observeGuide(channelId: Long, fromMs: Long, toMs: Long) =
+        database.epgDao().observeM3uGuide(channelId, fromMs, toMs)
+
+    /** Channel typed on the remote: the n-th live channel of the playlist (1-based). */
+    suspend fun liveChannelByNumber(profileId: Long, number: Int): ChannelEntity? {
+        if (number < 1) return null
+        return dao.liveChannelAtIndex(profileId, number - 1, adultGroups(profileId, ContentType.LIVE).first())
+    }
+
     suspend fun adjacentLiveChannel(
         channelId: Long,
         context: LiveBrowseContext,

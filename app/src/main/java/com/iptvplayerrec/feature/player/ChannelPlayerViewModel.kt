@@ -60,6 +60,10 @@ interface PlayerScreenViewModel {
     fun previousLiveChannel()
     fun nextLiveChannel()
     fun selectLiveChannel(id: Long)
+    /** Remote number entry (1-based channel number). */
+    fun jumpToChannelNumber(number: Int)
+    /** Back to the channel watched before the current one. */
+    fun lastLiveChannel()
     fun onUserSeek()
     fun retryManually()
     fun toggleFavorite()
@@ -162,6 +166,18 @@ class ChannelPlayerViewModel(
         switchLiveChannel { repository.getChannel(id) }
     }
 
+    override fun jumpToChannelNumber(number: Int) {
+        val profileId = channel.value?.profileId ?: return
+        switchLiveChannel { repository.liveChannelByNumber(profileId, number)?.takeIf { it.id != currentChannelId.value } }
+    }
+
+    override fun lastLiveChannel() {
+        val previous = previousChannelId ?: return
+        selectLiveChannel(previous)
+    }
+
+    private var previousChannelId: Long? = null
+
     private fun switchLiveChannel(resolve: suspend () -> ChannelEntity?) {
         if (contentType.value != PlayerContentType.LIVE) return
         val generation = ++selectionGeneration
@@ -170,6 +186,7 @@ class ChannelPlayerViewModel(
             val adjacent = resolve() ?: return@launch
             if (generation != selectionGeneration) return@launch
             recoveryManager.onMediaChanged()
+            previousChannelId = currentChannelId.value
             currentChannelId.value = adjacent.id
             mutableChannelChange.value = ChannelChangeUiState(adjacent.name, adjacent.logoUrl)
             recordRecentLiveChannel(adjacent)

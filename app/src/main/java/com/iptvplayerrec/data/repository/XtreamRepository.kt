@@ -440,6 +440,14 @@ class XtreamRepository(
         }
     }
 
+    /** Favorited movies for the "My list" rail. */
+    fun observeFavoriteMovies(profileId: Long, limit: Int = HOME_PREVIEW_LIMIT): Flow<List<MovieListItem>> =
+        adultCategoryIds(profileId, ContentType.MOVIE).flatMapLatest { dao.observeFavoriteMovies(profileId, it, limit) }
+
+    /** Favorited series for the "My list" rail. */
+    fun observeFavoriteSeries(profileId: Long, limit: Int = HOME_PREVIEW_LIMIT): Flow<List<SeriesListItem>> =
+        adultCategoryIds(profileId, ContentType.SERIES).flatMapLatest { dao.observeFavoriteSeries(profileId, it, limit) }
+
     private fun withAdultExclusions(
         profileId: Long,
         type: ContentType,
@@ -591,6 +599,17 @@ class XtreamRepository(
             },
             artworkUrl = stream.streamIcon,
         )
+    }
+
+    /** Programs of one live stream overlapping the guide window. */
+    fun observeGuide(profileId: Long, streamId: Long, fromMs: Long, toMs: Long) =
+        database.epgDao().observeXtreamGuide(profileId, streamId, fromMs, toMs)
+
+    /** Channel typed on the remote: the provider number first, else the n-th channel in provider order. */
+    suspend fun liveByNumber(profileId: Long, number: Int): XtreamLiveEntity? {
+        if (number < 1) return null
+        val excluded = adultCategoryIds(profileId, ContentType.LIVE).first()
+        return dao.liveByNumber(profileId, number, excluded) ?: dao.liveAtIndex(profileId, number - 1, excluded)
     }
 
     suspend fun adjacentLive(

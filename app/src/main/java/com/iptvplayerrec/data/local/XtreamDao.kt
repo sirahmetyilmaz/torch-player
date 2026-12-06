@@ -222,6 +222,49 @@ interface XtreamDao {
         excludedCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
     ): PagingSource<Int, SeriesListItem>
 
+    /** "My list": favorited movies, unfinished ones first. */
+    @Query(
+        """
+        SELECT m.provider_stream_id, m.name, m.stream_icon, m.rating,
+               1 AS is_favorite,
+               COALESCE(u.position_ms, 0) AS watch_position_ms,
+               u.duration_ms AS watch_duration_ms,
+               COALESCE(u.is_completed, 0) AS watch_completed
+        FROM movies m
+        JOIN content_user_states u
+          ON u.profile_id = m.profile_id AND u.content_type = 'MOVIE'
+         AND u.provider_content_id = m.provider_stream_id
+        WHERE m.profile_id = :profileId AND u.is_favorite = 1
+          AND (m.provider_category_id IS NULL OR m.provider_category_id NOT IN (:excludedCategoryIds))
+        ORDER BY COALESCE(u.is_completed, 0), m.normalized_name, m.provider_stream_id
+        LIMIT :limit
+        """,
+    )
+    fun observeFavoriteMovies(
+        profileId: Long,
+        excludedCategoryIds: List<String>,
+        limit: Int,
+    ): Flow<List<MovieListItem>>
+
+    @Query(
+        """
+        SELECT s.provider_series_id, s.name, s.cover, s.rating, 1 AS is_favorite
+        FROM series s
+        JOIN content_user_states u
+          ON u.profile_id = s.profile_id AND u.content_type = 'SERIES'
+         AND u.provider_content_id = s.provider_series_id
+        WHERE s.profile_id = :profileId AND u.is_favorite = 1
+          AND (s.provider_category_id IS NULL OR s.provider_category_id NOT IN (:excludedCategoryIds))
+        ORDER BY s.normalized_name, s.provider_series_id
+        LIMIT :limit
+        """,
+    )
+    fun observeFavoriteSeries(
+        profileId: Long,
+        excludedCategoryIds: List<String>,
+        limit: Int,
+    ): Flow<List<SeriesListItem>>
+
     @Query(
         """
         SELECT l.provider_stream_id, l.name, l.stream_icon,
@@ -552,6 +595,38 @@ interface XtreamDao {
         excludedCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
         alphabetical: Boolean = true,
         currentKey: Long = 0,
+    ): XtreamLiveEntity?
+
+    /** Remote number entry: the channel carrying the provider's number, if any. */
+    @Query(
+        """
+        SELECT * FROM xtream_live
+        WHERE profile_id = :profileId AND channel_number = :number
+          AND (provider_category_id IS NULL OR provider_category_id NOT IN (:excludedCategoryIds))
+        ORDER BY provider_stream_id
+        LIMIT 1
+        """,
+    )
+    suspend fun liveByNumber(
+        profileId: Long,
+        number: Int,
+        excludedCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
+    ): XtreamLiveEntity?
+
+    /** Fallback for providers without numbers: the n-th channel (0-based) in provider order. */
+    @Query(
+        """
+        SELECT * FROM xtream_live
+        WHERE profile_id = :profileId
+          AND (provider_category_id IS NULL OR provider_category_id NOT IN (:excludedCategoryIds))
+        ORDER BY COALESCE(channel_number, 2147483647), normalized_name, provider_stream_id
+        LIMIT 1 OFFSET :index
+        """,
+    )
+    suspend fun liveAtIndex(
+        profileId: Long,
+        index: Int,
+        excludedCategoryIds: List<String> = NO_CATEGORY_EXCLUSIONS,
     ): XtreamLiveEntity?
 
     @Query("SELECT * FROM movies WHERE profile_id = :profileId AND provider_stream_id = :streamId")

@@ -53,6 +53,7 @@ fun IptvAppNavigation(
     onPlayerExited: () -> Unit,
 ) {
     val navController = rememberNavController()
+    com.iptvplayerrec.ui.components.ProvideParentalLock(container.parentalLockStore) {
     NavHost(navController = navController, startDestination = Routes.STARTUP) {
         composable(Routes.STARTUP) {
             val profiles by produceState<List<PlaylistProfileEntity>?>(null) {
@@ -152,12 +153,32 @@ fun IptvAppNavigation(
                     ),
                 )
             } else null
+            val globalSearch = viewModel<com.iptvplayerrec.feature.search.GlobalSearchViewModel>(
+                key = "search-",
+                factory = com.iptvplayerrec.feature.search.GlobalSearchViewModel.Factory(
+                    container.playlistRepository,
+                    container.xtreamRepository,
+                    profileId,
+                    sourceType,
+                ),
+            )
+            val epgGuide = viewModel<com.iptvplayerrec.feature.epg.EpgGuideViewModel>(
+                key = "guide-",
+                factory = com.iptvplayerrec.feature.epg.EpgGuideViewModel.Factory(
+                    container.playlistRepository,
+                    container.xtreamRepository,
+                    profileId,
+                    sourceType,
+                ),
+            )
             LibraryHubScreen(
                 profile = profile,
                 profiles = loadedProfiles,
                 homeViewModel = home,
                 channelViewModel = channelLibrary,
                 xtreamViewModel = xtreamLibrary,
+                searchViewModel = globalSearch,
+                guideViewModel = epgGuide,
                 onProfileSelected = { selectedProfileId ->
                     container.activeProfileStore.setActiveProfileId(selectedProfileId)
                     navController.navigate(Routes.library(selectedProfileId)) {
@@ -458,6 +479,7 @@ fun IptvAppNavigation(
                 onNextEpisode = ::openEpisode,
             )
         }
+    }
     }
 }
 

@@ -117,6 +117,11 @@ internal fun CatalogLayout(
     val isTv = LocalDeviceFormFactor.current == DeviceFormFactor.TELEVISION
     var categorySheetOpen by rememberSaveable { mutableStateOf(false) }
     val clearCategory = quickFilters.firstOrNull { it.key == "all" }?.onClick
+    // Showing a hidden category again loosens restrictions, so the parental PIN guards it.
+    val pinGate = com.iptvplayerrec.ui.components.rememberPinGate()
+    val setCategoryHidden: (String, Boolean) -> Unit = { id, hidden ->
+        if (hidden) onSetCategoryHidden(id, true) else pinGate.run { onSetCategoryHidden(id, false) }
+    }
     if (isTv) {
         Row(modifier.fillMaxSize()) {
             TvCategoryRail(
@@ -125,7 +130,7 @@ internal fun CatalogLayout(
                 selectedCategoryId = selectedCategoryId,
                 onCategorySelected = onCategorySelected,
                 onToggleCategoryPinned = onToggleCategoryPinned,
-                onSetCategoryHidden = onSetCategoryHidden,
+                onSetCategoryHidden = setCategoryHidden,
             )
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 TvCatalogToolbar(icon, title, countText, search, searchLabel, onSearchChange) {
@@ -184,7 +189,7 @@ internal fun CatalogLayout(
             },
             onDismiss = { categorySheetOpen = false },
             onTogglePinned = onToggleCategoryPinned,
-            onSetHidden = onSetCategoryHidden,
+            onSetHidden = setCategoryHidden,
         )
     }
 }

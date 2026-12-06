@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -83,6 +84,8 @@ fun LibraryHubScreen(
     homeViewModel: HomeViewModel,
     channelViewModel: ChannelLibraryViewModel?,
     xtreamViewModel: XtreamLibraryViewModel?,
+    searchViewModel: com.iptvplayerrec.feature.search.GlobalSearchViewModel,
+    guideViewModel: com.iptvplayerrec.feature.epg.EpgGuideViewModel,
     onProfileSelected: (Long) -> Unit,
     onManageSources: () -> Unit,
     onM3uSelected: (Long, LiveBrowseContext) -> Unit,
@@ -96,6 +99,8 @@ fun LibraryHubScreen(
         mutableStateOf(CatalogEntryContext(profile.id, LibrarySection.LIVE, CatalogInitialFilter.All))
     }
     var sourceMenuExpanded by remember { mutableStateOf(false) }
+    var searchOpen by rememberSaveable(profile.id) { mutableStateOf(false) }
+    var guideOpen by rememberSaveable(profile.id) { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val stateHolder = rememberSaveableStateHolder()
     val sourceType = runCatching { SourceType.valueOf(profile.sourceType) }.getOrDefault(SourceType.M3U)
@@ -128,9 +133,11 @@ fun LibraryHubScreen(
         }
     }
 
-    BackHandler(enabled = destination != MainDestination.HOME) {
+    BackHandler(enabled = destination != MainDestination.HOME && !searchOpen) {
         destination = MainDestination.HOME
     }
+    BackHandler(enabled = searchOpen) { searchOpen = false }
+    BackHandler(enabled = guideOpen) { guideOpen = false }
 
     fun refresh() {
         if (sourceType == SourceType.M3U) channelViewModel?.refresh()
@@ -138,6 +145,8 @@ fun LibraryHubScreen(
     }
 
     fun selectDestination(item: MainDestination) {
+        searchOpen = false
+        guideOpen = false
         if (item == MainDestination.HOME) {
             destination = item
         } else {
@@ -163,7 +172,31 @@ fun LibraryHubScreen(
         } else {
             "${destination.name}-${entryContext.filter.stateKey()}"
         }
-        stateHolder.SaveableStateProvider(stateKey) {
+        if (guideOpen) {
+            com.iptvplayerrec.feature.epg.EpgGuideScreen(
+                viewModel = guideViewModel,
+                onOpenChannel = { id, liveContext ->
+                    if (sourceType == SourceType.M3U) onM3uSelected(id, liveContext) else onXtreamLiveSelected(id, liveContext)
+                },
+                onClose = { guideOpen = false },
+                modifier = bodyModifier,
+            )
+        } else if (searchOpen) {
+            com.iptvplayerrec.feature.search.GlobalSearchScreen(
+                viewModel = searchViewModel,
+                onOpen = { hit ->
+                    when {
+                        sourceType == SourceType.M3U -> onM3uSelected(hit.id, LiveBrowseContext())
+                        hit.kind == com.iptvplayerrec.feature.search.SearchKind.LIVE ->
+                            onXtreamLiveSelected(hit.id, LiveBrowseContext())
+                        hit.kind == com.iptvplayerrec.feature.search.SearchKind.MOVIE -> onMovieSelected(hit.id)
+                        else -> onSeriesSelected(hit.id)
+                    }
+                },
+                onClose = { searchOpen = false },
+                modifier = bodyModifier,
+            )
+        } else stateHolder.SaveableStateProvider(stateKey) {
             when (destination) {
                 MainDestination.HOME -> HomeScreen(
                     viewModel = homeViewModel,
@@ -234,11 +267,19 @@ fun LibraryHubScreen(
                 }
                 NavigationRailItem(
                     selected = false,
-                    onClick = {
-                        openCatalog(CatalogEntryContext(profile.id, LibrarySection.LIVE, CatalogInitialFilter.All))
-                    },
+                    onClick = { guideOpen = false; searchOpen = true },
                     icon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     label = { Text(stringResource(R.string.search), maxLines = 1) },
+                    modifier = Modifier.tvFocusVisual(),
+                )
+                NavigationRailItem(
+                    selected = guideOpen,
+                    onClick = {
+                        searchOpen = false
+                        guideOpen = true
+                    },
+                    icon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = null) },
+                    label = { Text(stringResource(R.string.tv_guide_short), maxLines = 1) },
                     modifier = Modifier.tvFocusVisual(),
                 )
                 Spacer(Modifier.weight(1f))
@@ -287,13 +328,20 @@ fun LibraryHubScreen(
                 actions = {
                     if (destination == MainDestination.HOME) {
                         IconButton(
-                            onClick = {
-                                openCatalog(CatalogEntryContext(profile.id, LibrarySection.LIVE, CatalogInitialFilter.All))
-                            },
+                            onClick = { guideOpen = false; searchOpen = true },
                             modifier = Modifier.tvFocusVisual(),
                         ) {
                             Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.search))
                         }
+                    }
+                    IconButton(
+                        onClick = {
+                            searchOpen = false
+                            guideOpen = true
+                        },
+                        modifier = Modifier.tvFocusVisual(),
+                    ) {
+                        Icon(Icons.Outlined.CalendarMonth, contentDescription = stringResource(R.string.tv_guide))
                     }
                     IconButton(
                         onClick = { refresh() },

@@ -481,6 +481,43 @@ class XtreamRepositoryDatabaseTest {
         assertEquals(3, repo.count(profileId, ContentType.LIVE, null).first())
     }
 
+    @Test
+    fun `typed channel numbers use provider numbers and fall back to position`() = runBlocking {
+        val template = service.catalog.liveStreams.single()
+        service.catalog = service.catalog.copy(
+            liveStreams = listOf(
+                template.copy(providerStreamId = 1, name = "Bir", channelNumber = 101),
+                template.copy(providerStreamId = 2, name = "İki", channelNumber = 7),
+                template.copy(providerStreamId = 3, name = "Üç", channelNumber = null),
+            ),
+        )
+        val profileId = repository.addSource("Numara", "http://example.test", "user", "pass")
+        repository.refresh(profileId) {}
+
+        assertEquals("İki", repository.liveByNumber(profileId, 7)?.name)
+        assertEquals("Bir", repository.liveByNumber(profileId, 101)?.name)
+        // No channel carries number 2: take the 2nd channel in provider order (7, 101, unnumbered).
+        assertEquals("Bir", repository.liveByNumber(profileId, 2)?.name)
+        assertEquals(null, repository.liveByNumber(profileId, 0))
+        assertEquals(null, repository.liveByNumber(profileId, 50))
+    }
+
+    @Test
+    fun `my list holds favorited movies and series`() = runBlocking {
+        val profileId = repository.addSource("Liste", "http://example.test", "user", "pass")
+        repository.refresh(profileId) {}
+        assertEquals(emptyList<MovieListItem>(), repository.observeFavoriteMovies(profileId).first())
+
+        val movie = loadMovies(profileId).first()
+        val series = loadSeries(profileId).first()
+        repository.toggleFavorite(profileId, ContentType.MOVIE, movie.providerStreamId, true)
+        repository.toggleFavorite(profileId, ContentType.SERIES, series.providerSeriesId, true)
+
+        assertEquals(listOf(movie.providerStreamId), repository.observeFavoriteMovies(profileId).first().map { it.providerStreamId })
+        assertEquals(listOf(series.providerSeriesId), repository.observeFavoriteSeries(profileId).first().map { it.providerSeriesId })
+        assertTrue(repository.observeFavoriteMovies(profileId).first().single().isFavorite)
+    }
+
     private suspend fun loadLive(profileId: Long, favorites: Boolean = false): List<XtreamLiveListItem> =
         page(database.xtreamDao().pagingLive(profileId, null, "", favorites))
 

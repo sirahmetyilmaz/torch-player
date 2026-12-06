@@ -16,6 +16,7 @@ import com.iptvplayerrec.data.repository.PlaylistRepository
 import com.iptvplayerrec.data.repository.XtreamRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.SharingStarted
@@ -81,6 +82,20 @@ class HomeViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val seriesItems = previewFlow(ContentType.SERIES, favorites = false)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** "My list": favorited movies and series, so they can be watched later. */
+    val myListItems: StateFlow<List<HomePreviewItem>> = when (sourceType) {
+        SourceType.XTREAM -> combine(
+            xtreamRepository.observeFavoriteMovies(profileId),
+            xtreamRepository.observeFavoriteSeries(profileId),
+        ) { movies, series -> movies.map(HomePreviewItem::Movie) + series.map(HomePreviewItem::Series) }
+        SourceType.M3U -> combine(
+            playlistRepository.observeChannelPreview(profileId, ContentType.MOVIE, favoriteOnly = true),
+            playlistRepository.observeChannelPreview(profileId, ContentType.SERIES, favoriteOnly = true),
+        ) { movies, series ->
+            movies.map { HomePreviewItem.M3u(it, ContentType.MOVIE) } + series.map { HomePreviewItem.M3u(it, ContentType.SERIES) }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val continueWatching = if (sourceType == SourceType.XTREAM) {
         xtreamRepository.observeContinueWatching(profileId)
     } else {

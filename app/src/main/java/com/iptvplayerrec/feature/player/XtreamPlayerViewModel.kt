@@ -217,6 +217,23 @@ class XtreamPlayerViewModel(
         switchLiveChannel(liveTarget) { id to null }
     }
 
+    override fun jumpToChannelNumber(number: Int) {
+        val liveTarget = target as? XtreamPlaybackTarget.Live ?: return
+        val currentId = currentLiveId.value ?: liveTarget.streamId
+        switchLiveChannel(liveTarget) {
+            repository.liveByNumber(liveTarget.profileId, number)
+                ?.takeIf { it.providerStreamId != currentId }
+                ?.let { it.providerStreamId to it.name.takeIf(String::isNotBlank) }
+        }
+    }
+
+    override fun lastLiveChannel() {
+        val previous = previousLiveId ?: return
+        selectLiveChannel(previous)
+    }
+
+    private var previousLiveId: Long? = null
+
     /** [resolve] yields the stream id to play plus an optional display name for the overlay. */
     private fun switchLiveChannel(
         liveTarget: XtreamPlaybackTarget.Live,
@@ -229,6 +246,7 @@ class XtreamPlayerViewModel(
             val playback = repository.livePlayback(liveTarget.profileId, streamId)
             if (generation != selectionGeneration) return@launch
             recoveryManager.onMediaChanged()
+            previousLiveId = currentLiveId.value ?: liveTarget.streamId
             currentLiveId.value = streamId
             favoriteIdentity.value = FavoriteIdentity(liveTarget.profileId, ContentType.LIVE, streamId)
             mutableTitle.value = playback.title

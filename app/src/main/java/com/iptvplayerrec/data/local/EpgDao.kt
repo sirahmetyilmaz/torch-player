@@ -50,4 +50,28 @@ interface EpgDao {
         """,
     )
     fun observeNowNext(profileId: Long, channelId: String, now: Long): Flow<EpgNowNext?>
+
+    /** Guide row for an Xtream live stream: its programs overlapping [from, to). */
+    @Query(
+        """
+        SELECT p.* FROM epg_programs p
+        JOIN xtream_live l ON l.profile_id = p.profile_id AND l.epg_channel_id = p.channel_id
+        WHERE l.profile_id = :profileId AND l.provider_stream_id = :streamId
+          AND p.end_time > :from AND p.start_time < :to
+        ORDER BY p.start_time
+        """,
+    )
+    fun observeXtreamGuide(profileId: Long, streamId: Long, from: Long, to: Long): Flow<List<EpgProgramEntity>>
+
+    /** Guide row for an M3U channel (matched through its tvg-id). */
+    @Query(
+        """
+        SELECT p.* FROM epg_programs p
+        JOIN channels c ON c.profile_id = p.profile_id AND c.tvg_id = p.channel_id
+        WHERE c.id = :channelId
+          AND p.end_time > :from AND p.start_time < :to
+        ORDER BY p.start_time
+        """,
+    )
+    fun observeM3uGuide(channelId: Long, from: Long, to: Long): Flow<List<EpgProgramEntity>>
 }

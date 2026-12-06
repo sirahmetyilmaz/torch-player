@@ -204,6 +204,7 @@ fun ChannelPlayerScreen(
     var autoHideToken by rememberSaveable { mutableIntStateOf(0) }
     var activeSheet by remember { mutableStateOf<PlayerMenuPage?>(null) }
     var channelListOpen by remember { mutableStateOf(false) }
+    var typedChannelNumber by remember { mutableStateOf("") }
     var selectedResizeMode by rememberSaveable { mutableStateOf(PlayerResizeMode.FIT) }
     var scrubPositionMs by remember { mutableStateOf<Long?>(null) }
     var gestureFeedback by remember { mutableStateOf<GestureFeedback?>(null) }
@@ -288,6 +289,23 @@ fun ChannelPlayerScreen(
                 controlsVisible = false
                 channelListOpen = true
             }
+            PlayerRemoteAction.LAST_CHANNEL -> if (contentType == PlayerContentType.LIVE) {
+                viewModel.lastLiveChannel()
+            }
+        }
+    }
+
+    fun commitTypedChannelNumber() {
+        val number = typedChannelNumber.toIntOrNull()
+        typedChannelNumber = ""
+        if (number != null && contentType == PlayerContentType.LIVE) viewModel.jumpToChannelNumber(number)
+    }
+
+    // Typed digits jump once the viewer pauses; OK jumps right away.
+    LaunchedEffect(typedChannelNumber) {
+        if (typedChannelNumber.isNotEmpty()) {
+            delay(CHANNEL_NUMBER_COMMIT_MS)
+            commitTypedChannelNumber()
         }
     }
 
@@ -368,6 +386,26 @@ fun ChannelPlayerScreen(
                 ) {
                     autoHideToken++
                 }
+                val inputContext = TvPlayerInputContext(
+                    controlsVisible = controlsVisible,
+                    menuOpen = activeSheet != null || channelListOpen,
+                    seekAllowed = canSeek,
+                    liveChannelNavigation = contentType == PlayerContentType.LIVE,
+                    playbackFailed = snapshot.error != null,
+                )
+                TvRemoteActionMapper.channelDigit(
+                    nativeEvent.keyCode, nativeEvent.action, nativeEvent.repeatCount, inputContext,
+                )?.let { digit ->
+                    typedChannelNumber = appendChannelDigit(typedChannelNumber, digit)
+                    return@onPreviewKeyEvent true
+                }
+                if (
+                    typedChannelNumber.isNotEmpty() && nativeEvent.action == android.view.KeyEvent.ACTION_DOWN &&
+                    nativeEvent.keyCode in CHANNEL_NUMBER_CONFIRM_KEYS
+                ) {
+                    commitTypedChannelNumber()
+                    return@onPreviewKeyEvent true
+                }
                 TvRemoteActionMapper.map(
                     keyCode = nativeEvent.keyCode,
                     action = nativeEvent.action,
@@ -377,6 +415,7 @@ fun ChannelPlayerScreen(
                         menuOpen = activeSheet != null || channelListOpen,
                         seekAllowed = canSeek,
                         liveChannelNavigation = contentType == PlayerContentType.LIVE,
+                        playbackFailed = snapshot.error != null,
                     ),
                 )?.let {
                     handleRemoteAction(it)
@@ -639,11 +678,18 @@ fun ChannelPlayerScreen(
             ChannelChangeOverlay(it, Modifier.align(Alignment.Center))
         }
 
+        if (typedChannelNumber.isNotEmpty()) {
+            ChannelNumberOverlay(
+                typedChannelNumber,
+                Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = 40.dp),
+            )
+        }
+
         (recoveryState as? PlaybackRecoveryUiState.Reconnecting)?.let {
             RecoveryOverlay(it, Modifier.align(Alignment.Center))
         }
 
-        snapshot.error?.takeIf { recoveryState is PlaybackRecoveryUiState.Idle }?.let { error ->
+        snapshot.error?.takeIf { recoveryState is PlaybackRecoveryUiState.Idle && !channelListOpen }?.let { error ->
             PlayerErrorOverlay(
                 message = playbackErrorText(error.type),
                 httpResponseCode = error.httpResponseCode,
@@ -651,6 +697,10 @@ fun ChannelPlayerScreen(
                 onBack = ::handleBack,
                 retryFocusRequester = retryFocusRequester,
                 modifier = Modifier.align(Alignment.Center),
+                // A dead live channel is exactly when the viewer wants another one.
+                onOpenChannelList = if (isTelevision && contentType == PlayerContentType.LIVE) {
+                    { channelListOpen = true }
+                } else null,
             )
         }
 
@@ -1540,6 +1590,28 @@ private fun TemporarySpeedOverlay(modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun ChannelNumberOverlay(number: String, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = MaterialTheme.shapes.large, color = Color.Black.copy(alpha = 0.8f)) {
+        Column(
+            Modifier.padding(horizontal = 26.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                stringResource(R.string.channel_number_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.7f),
+            )
+            Text(
+                number,
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ChannelChangeOverlay(state: ChannelChangeUiState, modifier: Modifier = Modifier) {
     Surface(modifier, shape = MaterialTheme.shapes.medium, color = Color.Black.copy(alpha = 0.78f)) {
         Row(
@@ -1599,6 +1671,7 @@ private fun PlayerErrorOverlay(
     onBack: () -> Unit,
     retryFocusRequester: FocusRequester,
     modifier: Modifier = Modifier,
+    onOpenChannelList: (() -> Unit)? = null,
 ) {
     Surface(
         modifier.padding(24.dp),
@@ -1614,6 +1687,11 @@ private fun PlayerErrorOverlay(
             Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TextButton(onClick = onBack, modifier = Modifier.tvFocusVisual()) {
                     Text(stringResource(R.string.return_back))
+                }
+                onOpenChannelList?.let {
+                    TextButton(onClick = it, modifier = Modifier.tvFocusVisual()) {
+                        Text(stringResource(R.string.live_tv))
+                    }
                 }
                 Button(
                     onClick = onRetry,
@@ -1701,6 +1779,14 @@ private const val GESTURE_FEEDBACK_MS = 850L
 private const val SEEK_INCREMENT_MS = 10_000L
 private const val GESTURE_THRESHOLD_DP = 20
 private const val TEMPORARY_PLAYBACK_SPEED = 2f
+
+private const val CHANNEL_NUMBER_COMMIT_MS = 1_800L
+
+private val CHANNEL_NUMBER_CONFIRM_KEYS = setOf(
+    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+    android.view.KeyEvent.KEYCODE_ENTER,
+    android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+)
 
 private val TV_REMOTE_INTERACTION_KEYS = setOf(
     android.view.KeyEvent.KEYCODE_DPAD_CENTER,

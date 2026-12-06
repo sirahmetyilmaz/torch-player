@@ -269,6 +269,23 @@ interface IptvDao {
         currentKey: Long = 0,
     ): ChannelEntity?
 
+    /** Remote number entry: the n-th live channel (0-based) in playlist order. */
+    @Query(
+        """
+        SELECT * FROM channels
+        WHERE profile_id = :profileId
+          AND content_type IN ('LIVE', 'UNKNOWN')
+          AND (group_name IS NULL OR group_name NOT IN (:excludedGroups))
+        ORDER BY playlist_position, id
+        LIMIT 1 OFFSET :index
+        """,
+    )
+    suspend fun liveChannelAtIndex(
+        profileId: Long,
+        index: Int,
+        excludedGroups: List<String> = NO_CATEGORY_EXCLUSIONS,
+    ): ChannelEntity?
+
     @Query("SELECT * FROM channels WHERE profile_id = :profileId ORDER BY normalized_name")
     suspend fun getChannels(profileId: Long): List<ChannelEntity>
 

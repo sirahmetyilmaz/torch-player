@@ -36,10 +36,13 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -130,11 +133,16 @@ fun SourceManagementScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "adult-content-filter") {
+                    val pinGate = com.iptvplayerrec.ui.components.rememberPinGate()
                     AdultContentFilterCard(
                         hideAdultContent = hideAdultContent,
-                        onChange = viewModel::setHideAdultContent,
+                        onChange = { hide ->
+                            // Loosening the filter is what the PIN protects; tightening never asks.
+                            if (hide) viewModel.setHideAdultContent(true) else pinGate.run { viewModel.setHideAdultContent(false) }
+                        },
                     )
                 }
+                item(key = "parental-lock") { ParentalLockCard() }
                 items(profiles, key = { it.id }) { profile ->
                     SourceCard(
                         profile = profile,
@@ -166,6 +174,70 @@ fun SourceManagementScreen(
                 TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.cancel)) }
             },
         )
+    }
+}
+
+@Composable
+private fun ParentalLockCard() {
+    val store = com.iptvplayerrec.ui.components.LocalParentalLock.current ?: return
+    val hasPin by store.hasPin.collectAsStateWithLifecycle()
+    val pinGate = com.iptvplayerrec.ui.components.rememberPinGate()
+    var firstPin by remember { mutableStateOf<String?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Icon(
+                if (hasPin) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                contentDescription = null,
+                modifier = Modifier.padding(end = 14.dp),
+            )
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(stringResource(R.string.parental_lock), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(if (hasPin) R.string.parental_lock_on else R.string.parental_lock_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            TextButton(
+                onClick = { if (hasPin) pinGate.run { store.clearPin() } else creating = true },
+                modifier = Modifier.tvFocusVisual(),
+            ) {
+                Text(stringResource(if (hasPin) R.string.remove_pin else R.string.set_pin))
+            }
+        }
+    }
+    if (creating) {
+        val pending = firstPin
+        key(pending) {
+            com.iptvplayerrec.ui.components.PinDialog(
+                title = stringResource(if (pending == null) R.string.set_pin else R.string.confirm_pin),
+                message = if (pending == null) stringResource(R.string.set_pin_message) else null,
+                onDismiss = {
+                    creating = false
+                    firstPin = null
+                },
+                onSubmit = { pin ->
+                    when {
+                        pending == null -> {
+                            firstPin = pin
+                            true
+                        }
+                        pending == pin -> {
+                            store.setPin(pin)
+                            creating = false
+                            firstPin = null
+                            true
+                        }
+                        else -> false
+                    }
+                },
+            )
+        }
     }
 }
 

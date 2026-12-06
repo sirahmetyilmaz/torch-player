@@ -72,6 +72,25 @@ class TvPlayerRemoteInputTest {
     }
 
     @Test
+    fun `failed live playback still zaps with the error dialog visible`() {
+        assertEquals(
+            PlayerRemoteAction.NEXT_CHANNEL,
+            TvRemoteActionMapper.map(
+                keyCode = KeyEvent.KEYCODE_DPAD_UP,
+                action = KeyEvent.ACTION_DOWN,
+                repeatCount = 0,
+                context = TvPlayerInputContext(
+                    controlsVisible = true,
+                    menuOpen = false,
+                    seekAllowed = false,
+                    liveChannelNavigation = true,
+                    playbackFailed = true,
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun `live left opens channel list unless timeshift seeking owns it`() {
         assertEquals(PlayerRemoteAction.OPEN_CHANNEL_LIST, map(KeyEvent.KEYCODE_DPAD_LEFT, visible = false, live = true))
         assertEquals(

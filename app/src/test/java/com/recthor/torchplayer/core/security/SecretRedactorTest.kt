@@ -15,7 +15,7 @@ class SecretRedactorTest {
         assertFalse(redacted.contains("abc123"))
         assertFalse(redacted.contains("example.com"))
         assertFalse(redacted.contains("username=demo"))
-        assertTrue(redacted.contains("yayın adresi gizlendi"))
+        assertTrue(redacted.contains("stream URL hidden"))
     }
 
     @Test

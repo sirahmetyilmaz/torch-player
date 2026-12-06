@@ -45,7 +45,7 @@ class PlayerUiLogicTest {
         assertEquals(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f), SupportedPlaybackSpeeds)
         assertEquals("1x", formatPlaybackSpeed(1f))
         assertEquals("1.25x", formatPlaybackSpeed(1.25f))
-        assertEquals("Türkçe · mp4a", trackDisplayLabel(null, "tr", "mp4a.40.2", 0))
+        assertEquals("Turkish · mp4a", trackDisplayLabel(null, "tr", "mp4a.40.2", 0))
         assertEquals("Ana Ses · ac-3", trackDisplayLabel("Ana Ses", "tr", "ac-3", 0))
     }
 

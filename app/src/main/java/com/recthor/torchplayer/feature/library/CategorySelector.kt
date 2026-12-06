@@ -129,7 +129,7 @@ private val KeepListEndScrollInList = object : NestedScrollConnection {
 
 /** First letter of a category name, ignoring leading symbols such as "|TR| " or "★". */
 private fun categoryMonogram(name: String): String =
-    name.firstOrNull { it.isLetterOrDigit() }?.toString()?.uppercase(Locale.forLanguageTag("tr-TR")) ?: "#"
+    name.firstOrNull { it.isLetterOrDigit() }?.toString()?.uppercase(Locale.getDefault()) ?: "#"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

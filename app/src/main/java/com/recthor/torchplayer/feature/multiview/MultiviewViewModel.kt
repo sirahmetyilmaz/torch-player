@@ -395,7 +395,9 @@ class MultiviewViewModel(
 
     private companion object {
         const val MAX_TILES = 4
-        const val DUPLICATE_CHANNEL_MESSAGE = "Bu kanal zaten açık."
         val LIVE_CONTENT_TYPES = setOf("LIVE", "UNKNOWN")
     }
 }
+
+/** Message key for a channel that is already open in another tile; the screen shows the localized text. */
+internal const val DUPLICATE_CHANNEL_MESSAGE = "duplicate_channel"

@@ -21,7 +21,7 @@ internal class SameProtocolRedirectDataSource(
         if (initialScheme != null && finalScheme != null && initialScheme != finalScheme) {
             upstream.close()
             throw HttpDataSource.HttpDataSourceException(
-                "Protokoller arası HTTP yönlendirmesi engellendi.",
+                "Cross-protocol HTTP redirect blocked.",
                 dataSpec,
                 PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
                 HttpDataSource.HttpDataSourceException.TYPE_OPEN,

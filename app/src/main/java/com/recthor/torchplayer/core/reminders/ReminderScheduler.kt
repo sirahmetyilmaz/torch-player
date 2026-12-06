@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.recthor.torchplayer.MainActivity
 import com.recthor.torchplayer.R
+import com.recthor.torchplayer.core.settings.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,7 +60,7 @@ class ReminderScheduler(private val context: Context, private val store: Reminde
             val manager = context.getSystemService(NotificationManager::class.java)
             if (manager.getNotificationChannel(CHANNEL_ID) != null) return
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, context.getString(R.string.reminders), NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(CHANNEL_ID, AppLanguage.wrap(context).getString(R.string.reminders), NotificationManager.IMPORTANCE_HIGH),
             )
         }
     }
@@ -83,7 +84,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val notification = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_reminder)
             .setContentTitle(reminder.title)
-            .setContentText(context.getString(R.string.reminder_starting, reminder.channelName))
+            .setContentText(AppLanguage.wrap(context).getString(R.string.reminder_starting, reminder.channelName))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)

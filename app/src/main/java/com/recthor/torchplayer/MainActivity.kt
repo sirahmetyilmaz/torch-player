@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
+import com.recthor.torchplayer.core.settings.AppLanguage
 import com.recthor.torchplayer.navigation.IptvAppNavigation
 import com.recthor.torchplayer.ui.platform.DeviceFormFactor
 import com.recthor.torchplayer.ui.platform.DeviceFormFactorDetector
@@ -29,6 +30,12 @@ class MainActivity : ComponentActivity() {
     private var isFullscreen by mutableStateOf(false)
     private var isInPictureInPicture by mutableStateOf(false)
     private var deviceFormFactor by mutableStateOf(DeviceFormFactor.PHONE)
+
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(newBase)
+        // An override (rather than a wrapped context) survives the config changes this activity handles itself.
+        AppLanguage.overrideConfiguration(newBase)?.let(::applyOverrideConfiguration)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

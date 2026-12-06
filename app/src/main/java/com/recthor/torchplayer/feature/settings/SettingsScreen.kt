@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.ChildCare
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Sort
@@ -57,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +67,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recthor.torchplayer.R
 import com.recthor.torchplayer.core.di.AppContainer
 import com.recthor.torchplayer.core.reminders.ProgramReminder
+import com.recthor.torchplayer.core.settings.AppLanguage
 import com.recthor.torchplayer.core.settings.AppSettingsStore
 import com.recthor.torchplayer.core.settings.UserProfile
 import com.recthor.torchplayer.data.repository.ChannelSortOrder
@@ -108,6 +111,8 @@ fun SettingsScreen(
     var editing by remember { mutableStateOf<UserProfile?>(null) }
     var creating by remember { mutableStateOf(false) }
     var refreshingNow by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var language by remember { mutableStateOf(AppLanguage.current(context)) }
 
     Scaffold(
         topBar = {
@@ -294,6 +299,37 @@ fun SettingsScreen(
                 }
             }
 
+            item { SectionTitle(stringResource(R.string.language)) }
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(vertical = 8.dp)) {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Language, contentDescription = null)
+                            Spacer(Modifier.width(14.dp))
+                            Text(stringResource(R.string.app_language), style = MaterialTheme.typography.titleMedium)
+                        }
+                        ChipRow(
+                            options = AppLanguage.entries,
+                            selected = language,
+                            label = {
+                                when (it) {
+                                    AppLanguage.SYSTEM -> stringResource(R.string.language_system)
+                                    AppLanguage.ENGLISH -> "English"
+                                    AppLanguage.TURKISH -> "Türkçe"
+                                }
+                            },
+                            onSelect = { choice ->
+                                if (choice != language) {
+                                    AppLanguage.save(context, choice)
+                                    language = choice
+                                    context.findActivity()?.recreate()
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+
             item {
                 NavRow(Icons.Outlined.ManageAccounts, stringResource(R.string.sources), stringResource(R.string.sources_hint)) {
                     pinGate.run(onManageSources)
@@ -333,6 +369,12 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+private tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Composable
@@ -585,7 +627,7 @@ private fun UserEditorDialog(
 }
 
 private fun formatDateTime(epochMs: Long): String =
-    SimpleDateFormat("d MMM HH:mm", Locale.forLanguageTag("tr")).format(Date(epochMs))
+    SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(epochMs))
 
 @Composable
 private fun appVersion(): String {

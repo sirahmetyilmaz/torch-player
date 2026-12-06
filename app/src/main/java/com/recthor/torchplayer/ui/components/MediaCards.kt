@@ -63,7 +63,7 @@ fun placeholderBrush(seed: String): Brush {
 
 private fun initials(name: String): String =
     name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2)
-        .joinToString("") { it.take(1) }.uppercase(Locale.forLanguageTag("tr-TR")).ifEmpty { "?" }
+        .joinToString("") { it.take(1) }.uppercase(Locale.getDefault()).ifEmpty { "?" }
 
 /** Artwork with a branded fallback; fills the given modifier's bounds. */
 @Composable

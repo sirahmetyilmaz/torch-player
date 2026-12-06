@@ -185,7 +185,7 @@ fun resolveGestureDirection(deltaX: Float, deltaY: Float, thresholdPx: Float): G
 fun trackDisplayLabel(label: String?, language: String?, codecs: String?, fallbackIndex: Int): String {
     val cleanLabel = label?.trim()?.takeIf(String::isNotEmpty)
     val languageLabel = language?.trim()?.takeIf { it.isNotEmpty() && it != "und" }
-        ?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.forLanguageTag("tr-TR")) }
+        ?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.getDefault()) }
         ?.takeIf(String::isNotEmpty)
     val codec = codecs?.substringBefore('.')?.trim()?.takeIf(String::isNotEmpty)
     val base = cleanLabel ?: languageLabel ?: codec ?: (fallbackIndex + 1).toString()

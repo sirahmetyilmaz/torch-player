@@ -370,4 +370,4 @@ private fun SourceCard(
 }
 
 private fun formatTurkishDate(timestamp: Long): String =
-    SimpleDateFormat("d MMM yyyy HH:mm", Locale.forLanguageTag("tr-TR")).format(Date(timestamp))
+    SimpleDateFormat("d MMM yyyy HH:mm", Locale.getDefault()).format(Date(timestamp))

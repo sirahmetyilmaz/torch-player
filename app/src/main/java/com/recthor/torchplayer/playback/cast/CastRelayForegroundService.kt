@@ -18,6 +18,10 @@ internal class CastRelayForegroundService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(com.recthor.torchplayer.core.settings.AppLanguage.wrap(newBase))
+    }
+
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()

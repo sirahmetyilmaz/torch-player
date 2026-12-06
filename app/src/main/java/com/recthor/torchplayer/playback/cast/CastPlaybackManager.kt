@@ -1,6 +1,8 @@
 package com.recthor.torchplayer.playback.cast
 
 import android.content.Context
+import com.recthor.torchplayer.core.settings.AppLanguage
+import com.recthor.torchplayer.R
 import android.os.SystemClock
 import android.util.Log
 import androidx.media3.cast.Cast
@@ -43,6 +45,8 @@ internal class CastPlaybackManager(
     private val liveRelayManager: CastLiveRelaySessionManager,
 ) {
     private val appContext = context.applicationContext
+    private val castPlaybackError get() = AppLanguage.wrap(appContext).getString(R.string.cast_playback_error)
+    private val castLiveRelayError get() = AppLanguage.wrap(appContext).getString(R.string.cast_live_relay_error)
     private val cast = Cast.getSingletonInstance(appContext)
     private val remotePlayer = RemoteCastPlayer.Builder(appContext).build()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -146,7 +150,7 @@ internal class CastPlaybackManager(
                 if (relayState is CastLiveRelayState.Failed &&
                     (remoteHandoffInProgress || remotePlaybackActive)
                 ) {
-                    handleRemoteFailure(activeController, CAST_LIVE_RELAY_ERROR)
+                    handleRemoteFailure(activeController, castLiveRelayError)
                 }
             }
         }
@@ -210,9 +214,9 @@ internal class CastPlaybackManager(
             if (pendingRemoteMediaId == request.mediaId) {
                 logRelayLoad("load_timeout")
                 handleRemoteFailure(owner, if (request.contentType == CastContentType.LIVE) {
-                    CAST_LIVE_RELAY_ERROR
+                    castLiveRelayError
                 } else {
-                    CAST_PLAYBACK_ERROR
+                    castPlaybackError
                 })
             }
         }
@@ -268,7 +272,7 @@ internal class CastPlaybackManager(
             }
             is CastLiveRelayStartResult.Failed -> {
                 logRelayLoad("relay_start_failed")
-                handleRemoteFailure(owner, CAST_LIVE_RELAY_ERROR)
+                handleRemoteFailure(owner, castLiveRelayError)
                 null
             }
             CastLiveRelayStartResult.Superseded -> null
@@ -358,7 +362,7 @@ internal class CastPlaybackManager(
 
     private fun handleRemoteFailure(
         owner: CastAwarePlayerController?,
-        message: String = CAST_PLAYBACK_ERROR,
+        message: String = castPlaybackError,
     ) {
         logRelayLoad("remote_failure")
         progressJob?.cancel()
@@ -483,8 +487,6 @@ internal class CastPlaybackManager(
     private companion object {
         const val REMOTE_POSITION_UPDATE_MS = 1_000L
         const val REMOTE_LOAD_TIMEOUT_MS = 20_000L
-        const val CAST_PLAYBACK_ERROR = "Bu yayın Cast cihazında oynatılamadı."
-        const val CAST_LIVE_RELAY_ERROR = "Canlı yayın Cast cihazında oynatılamadı."
         const val LOAD_LOG_TAG = "TorchCastRelayLoad"
         fun isRemoteDevice(info: DeviceInfo): Boolean = info.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE
     }

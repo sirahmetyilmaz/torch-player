@@ -3,7 +3,7 @@ package com.recthor.torchplayer.core.security
 object SecretRedactor {
     private const val MAX_SAFE_TEXT_LENGTH = 400
     private const val REDACTED_VALUE = "[gizlendi]"
-    private const val REDACTED_URL = "[yayın adresi gizlendi]"
+    private const val REDACTED_URL = "[stream URL hidden]"
 
     private val urlPattern = Regex(
         pattern = """(?i)\b(?:https?|rtsp)://[^\s\"'<>]+""",

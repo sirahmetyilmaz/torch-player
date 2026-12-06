@@ -24,7 +24,7 @@ class EpgCacheWriter(private val database: IptvDatabase, private val parser: Xml
                 }
             }
             if (batch.isNotEmpty()) dao.insertStaging(batch)
-            check(parsedCount > 0) { "XMLTV geçerli program içermiyor" }
+            check(parsedCount > 0) { "XMLTV contains no valid programs" }
             database.withTransaction {
                 dao.clearPrograms(profileId)
                 dao.activateStaging(profileId, generation)

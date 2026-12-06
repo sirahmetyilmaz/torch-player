@@ -149,9 +149,10 @@ fun MultiviewScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    val duplicateChannelText = stringResource(R.string.multiview_duplicate_channel)
     LaunchedEffect(state.message) {
         state.message?.let {
-            snackbarHostState.showSnackbar(it)
+            snackbarHostState.showSnackbar(if (it == DUPLICATE_CHANNEL_MESSAGE) duplicateChannelText else it)
             viewModel.dismissMessage()
         }
     }

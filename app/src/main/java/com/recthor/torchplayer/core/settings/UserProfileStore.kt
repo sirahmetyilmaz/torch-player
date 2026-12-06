@@ -34,7 +34,7 @@ class UserProfileStore(context: Context, defaultName: String = "Ben") {
 
     fun add(name: String, colorIndex: Int, isKid: Boolean): UserProfile {
         val id = preferences.getLong(KEY_NEXT_ID, 1L)
-        val profile = UserProfile(id, name.trim().ifEmpty { "Profil $id" }, colorIndex.mod(COLOR_COUNT), isKid)
+        val profile = UserProfile(id, name.trim().ifEmpty { "Profile $id" }, colorIndex.mod(COLOR_COUNT), isKid)
         preferences.edit().putLong(KEY_NEXT_ID, id + 1).apply()
         save(mutableProfiles.value + profile)
         return profile

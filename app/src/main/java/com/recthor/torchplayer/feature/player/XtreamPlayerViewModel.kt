@@ -357,8 +357,8 @@ class XtreamPlayerViewModel(
                     subtitle = playback.seriesTitle?.let { series ->
                         listOfNotNull(
                             series,
-                            playback.seasonNumber?.let { "Sezon $it" },
-                            playback.episodeNumber?.let { "Bölüm $it" },
+                            playback.seasonNumber?.let { "S$it" },
+                            playback.episodeNumber?.let { "E$it" },
                         ).joinToString(" · ")
                     },
                     artworkUrl = playback.artworkUrl,

@@ -163,7 +163,7 @@ class XtreamJsonParser {
             providerEpisodeId = id,
             seasonNumber = flexibleInt("season") ?: seasonNumber,
             episodeNumber = flexibleInt("episode_num") ?: flexibleInt("episode_number"),
-            title = flexibleString("title") ?: flexibleString("name") ?: "Bölüm ${index + 1}",
+            title = flexibleString("title") ?: flexibleString("name") ?: "Episode ${index + 1}",
             containerExtension = flexibleString("container_extension"),
             duration = duration,
             durationSeconds = durationSeconds,

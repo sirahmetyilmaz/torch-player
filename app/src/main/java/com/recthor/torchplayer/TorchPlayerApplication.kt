@@ -5,6 +5,7 @@ import androidx.media3.cast.Cast
 import androidx.media3.common.util.UnstableApi
 import com.recthor.torchplayer.core.di.AppContainer
 import com.recthor.torchplayer.core.di.DefaultAppContainer
+import com.recthor.torchplayer.core.settings.AppLanguage
 import com.recthor.torchplayer.playback.timeshift.TimeshiftSessionCleaner
 import com.recthor.torchplayer.ui.platform.DeviceFormFactor
 import com.recthor.torchplayer.ui.platform.DeviceFormFactorDetector
@@ -20,6 +21,7 @@ class TorchPlayerApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AppLanguage.applyDefaultLocale(this)
         // Cast sender init loads the Play Services Cast framework on the main thread, which costs
         // seconds of cold start on low-end TV boxes. A TV is a cast receiver, so skip it there.
         if (DeviceFormFactorDetector.fromConfiguration(resources.configuration) != DeviceFormFactor.TELEVISION) {

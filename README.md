@@ -2,114 +2,106 @@
 
 <img src="docs/banner.png" width="640" alt="Torch Player" />
 
-**Android telefon ve Android TV için modern IPTV oynatıcı**
+**A modern IPTV player for Android phones and Android TV**
 
-Kendi M3U / Xtream Codes kaynaklarınızı ekleyin. Canlı TV, film ve dizileri yayın akışı,
-geri izleme ve çoklu kullanıcı desteğiyle tek uygulamada izleyin.
+Add your own M3U / Xtream Codes sources and watch live TV, movies and series in one app,
+with a programme guide, catch-up and multiple viewer profiles.
 
-[![Release](https://img.shields.io/github/v/release/sirahmetyilmaz/torch-player?label=indir&color=7c6cf2)](https://github.com/sirahmetyilmaz/torch-player/releases/latest)
+[![Release](https://img.shields.io/github/v/release/sirahmetyilmaz/torch-player?label=download&color=7c6cf2)](https://github.com/sirahmetyilmaz/torch-player/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Android%206.0%2B%20%7C%20Android%20TV-3ddc84)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-<img src="docs/screenshots/phone-home.png" width="230" alt="Ana sayfa" />
-<img src="docs/screenshots/phone-live.png" width="230" alt="Canlı TV" />
-<img src="docs/screenshots/phone-movies.png" width="230" alt="Filmler" />
+<img src="docs/screenshots/phone-home.png" width="230" alt="Home" />
+<img src="docs/screenshots/phone-live.png" width="230" alt="Live TV" />
+<img src="docs/screenshots/phone-movies.png" width="230" alt="Movies" />
 
 </div>
 
-> **Not:** Torch Player yalnızca bir oynatıcıdır; içinde hiçbir kanal, yayın, abonelik veya içerik
-> yoktur. Kullanıcı, izleme hakkına sahip olduğu kaynakları kendisi ekler.
+> **Note:** Torch Player is only a player. It ships no channels, streams, subscriptions or
+> content of any kind. Users add sources they have the right to watch.
 
-<details>
-<summary><b>English summary</b></summary>
+🇬🇧 English · 🇹🇷 [Türkçe](README.tr.md)
 
-Torch Player is a native Android IPTV player for phones and Android TV, written in Kotlin with
-Jetpack Compose and Media3. It imports M3U/M3U8 playlists and Xtream Codes accounts, shows an
-XMLTV programme guide with catch-up playback, supports multiple viewer profiles with a kids
-mode, programme reminders, a sleep timer, Chromecast, picture-in-picture and local timeshift
-built on a minimal FFmpeg remux library. The UI is in Turkish. The app ships no content.
+## Features
 
-</details>
+- **Sources:** M3U/M3U8 links and Xtream Codes accounts, with quick switching between sources
+- **Live TV:** categories, search, favorites, now / next programme with a progress bar
+- **TV guide (EPG):** XMLTV (gzip included) grid, ordered by channel number
+- **Catch-up:** Xtream archive and M3U `catchup` templates (shift, append, flussonic, xc…)
+- **Timeshift:** pause and rewind live TV, backed by a local FFmpeg remux
+- **Movies and series:** poster grids, season / episode details, resume where you left off
+- **Multiple viewers:** a "Who's watching?" screen, per-viewer favorites, a PIN-protected kids profile
+- **Content safety:** 18+ category filter and a PIN parental lock
+- **Reminders:** a notification before a programme starts
+- **Sleep timer:** after a set time or when the programme ends
+- **Auto refresh:** channel lists and the guide update in the background
+- **Player:** Chromecast, picture-in-picture, playback speed, audio / subtitle track selection
+- **Android TV:** leanback launcher and full D-pad focus and navigation
+- **Languages:** English and Turkish UI, switchable in Settings
 
-## Özellikler
+## Screenshots
 
-- **Kaynaklar:** M3U/M3U8 bağlantısı ve Xtream Codes hesabı, birden fazla kaynak arasında hızlı geçiş
-- **Canlı TV:** kategori, arama, favoriler, şu an / sıradaki program ve ilerleme çubuğu
-- **Yayın akışı (EPG):** XMLTV (gzip dahil) rehber ızgarası, kanal numarasına göre sıralama
-- **Geri izleme (catch-up):** Xtream arşivi ve M3U `catchup` şablonları (shift, append, flussonic, xc…)
-- **Timeshift:** canlı yayını durdurup geri sarma, FFmpeg tabanlı yerel remux
-- **Film ve diziler:** afişli ızgara, sezon/bölüm detayı, izlemeye kaldığın yerden devam
-- **Çoklu kullanıcı:** "Kim izliyor?" ekranı, kullanıcıya özel favoriler, PIN korumalı çocuk profili
-- **İçerik güvenliği:** +18 kategori filtresi ve PIN'li çocuk kilidi
-- **Hatırlatıcılar:** program başlamadan bildirim
-- **Uyku zamanlayıcısı:** süreli veya "program bitince" kapanma
-- **Otomatik yenileme:** kanal listesi ve rehber arka planda güncellenir
-- **Oynatıcı:** Chromecast, resim içinde resim (PiP), oynatma hızı, ses/altyazı seçimi
-- **Android TV:** leanback launcher ve kumandayla tam odak/gezinme desteği
-
-## Ekran görüntüleri
-
-| Ana sayfa | Canlı TV | Yayın akışı |
+| Home | Live TV | TV guide |
 |:-:|:-:|:-:|
 | <img src="docs/screenshots/phone-home.png" width="240" /> | <img src="docs/screenshots/phone-live.png" width="240" /> | <img src="docs/screenshots/phone-guide.png" width="240" /> |
-| **Filmler** | **Diziler** | **Kim izliyor?** |
+| **Movies** | **Series** | **Who's watching?** |
 | <img src="docs/screenshots/phone-movies.png" width="240" /> | <img src="docs/screenshots/phone-series.png" width="240" /> | <img src="docs/screenshots/phone-profiles.png" width="240" /> |
-| **Ayarlar** | **Kullanıcı ekle** | |
+| **Settings** | **Add source** | |
 | <img src="docs/screenshots/phone-settings.png" width="240" /> | <img src="docs/screenshots/phone-add-profile.png" width="240" /> | |
 
-**Oynatıcı**
+**Player**
 
-<img src="docs/screenshots/phone-player.png" width="720" alt="Oynatıcı" />
+<img src="docs/screenshots/phone-player.png" width="720" alt="Player" />
 
-<sub>Ekran görüntülerindeki kanallar ve EPG tamamen kurgusaldır. Film afişleri ve videolar
-Blender Foundation'ın Creative Commons lisanslı açık filmleridir (ayrıntılar aşağıda).</sub>
+<sub>The channels and EPG in the screenshots are entirely fictional. Movie posters and videos are
+Creative Commons open movies from the Blender Foundation (details below).</sub>
 
-## Kurulum
+## Install
 
-1. [Releases](https://github.com/sirahmetyilmaz/torch-player/releases/latest) sayfasından son
-   `TorchPlayer-vX.Y.Z.apk` dosyasını indirin.
-2. Telefonda veya Android TV'de "bilinmeyen kaynaklardan yükleme" iznini verip APK'yı açın.
-3. İlk açılışta M3U bağlantınızı veya Xtream Codes bilgilerinizi girin.
+1. Download the latest `TorchPlayer-vX.Y.Z.apk` from the
+   [Releases](https://github.com/sirahmetyilmaz/torch-player/releases/latest) page.
+2. On your phone or Android TV, allow installing from unknown sources and open the APK.
+3. On first launch, enter your M3U link or Xtream Codes details.
 
-Minimum Android 6.0 (API 23). `arm64-v8a` ve `armeabi-v7a` cihazlar desteklenir.
+Requires Android 6.0 (API 23) or newer. `arm64-v8a` and `armeabi-v7a` devices are supported.
 
-## Mimari
+## Architecture
 
 ```
 app/src/main/java/com/recthor/torchplayer/
-├── core/        DI container, ayarlar, kullanıcı profilleri, hatırlatıcılar, otomatik yenileme
-├── data/        Room veritabanı, M3U parser, Xtream API istemcisi, XMLTV parser, repository'ler
-├── feature/     Compose ekranları: home, live, movies, series, epg, player, settings, source
-├── playback/    Media3 oynatıcı controller'ı, catch-up URL üretimi, timeshift, uyku zamanlayıcısı
-└── ui/          Tema, ortak bileşenler, TV odak davranışları
+├── core/        DI container, settings, viewer profiles, reminders, auto refresh
+├── data/        Room database, M3U parser, Xtream API client, XMLTV parser, repositories
+├── feature/     Compose screens: home, live, movies, series, epg, player, settings, source
+├── playback/    Media3 player controller, catch-up URLs, timeshift, sleep timer
+└── ui/          Theme, shared components, TV focus behaviour
 ```
 
-- **UI:** tek Activity, Jetpack Compose, Material 3, Navigation Compose
-- **Veri:** Room + Paging 3; büyük listeler belleğe alınmadan sayfalanır
-- **Ağ:** OkHttp; M3U ve XMLTV satır satır stream edilerek ayrıştırılır
-- **Oynatma:** Media3 ExoPlayer (HLS, DASH, RTSP, MPEG-TS) ve Media3 Cast
-- **Native:** yalnızca remux için derlenmiş minimal FFmpeg (LGPL, decoder/encoder yok)
-- **Güvenlik:** Xtream kimlik bilgileri Android Keystore AES-GCM ile şifrelenir; URL ve
-  kimlik bilgileri loglanmaz
+- **UI:** single Activity, Jetpack Compose, Material 3, Navigation Compose
+- **Data:** Room + Paging 3; large lists are paged instead of held in memory
+- **Network:** OkHttp; M3U and XMLTV are parsed as a line-by-line stream
+- **Playback:** Media3 ExoPlayer (HLS, DASH, RTSP, MPEG-TS) and Media3 Cast
+- **Native:** a minimal FFmpeg build for remuxing only (LGPL, no decoders or encoders)
+- **Security:** Xtream credentials are encrypted with Android Keystore AES-GCM; URLs and
+  credentials are never logged
 
-Yenileme atomiktir: yeni liste önce geçici tabloya yazılır, tamamı başarıyla gelince tek
-transaction'da aktifleşir. Ağ hatası mevcut kütüphaneyi bozmaz. Ayrıntılar için
-[docs/architecture.md](docs/architecture.md).
+Refreshes are atomic: a new list is first written to staging tables and only activated in a
+single transaction once it has fully arrived, so a network error never breaks the existing
+library. See [docs/architecture.md](docs/architecture.md) for more (in Turkish).
 
-## Derleme
+## Build
 
-JDK 17+ ve Android SDK 37 gerekir.
+Requires JDK 17+ and Android SDK 37.
 
 ```powershell
 .\gradlew.bat assembleDebug        # debug APK
-.\gradlew.bat testDebugUnitTest    # unit testler
+.\gradlew.bat testDebugUnitTest    # unit tests
 ```
 
-İmzalı release için repo köküne (git'e girmeyen) bir `keystore.properties` ekleyin:
+For a signed release, add a `keystore.properties` file (ignored by git) at the repo root:
 
 ```properties
-storeFile=C:/yol/torch-player-release.jks
+storeFile=C:/path/to/torch-player-release.jks
 storePassword=...
 keyAlias=torch
 keyPassword=...
@@ -119,15 +111,15 @@ keyPassword=...
 .\gradlew.bat assembleRelease
 ```
 
-Bu dosya yoksa release derlemesi imzasız üretilir.
+Without that file, the release build is produced unsigned.
 
-## Lisans
+## License
 
-Uygulama kodu [MIT](LICENSE) lisanslıdır. Paketlenen FFmpeg kütüphaneleri LGPL v2.1
-lisanslıdır; bildirimleri [app/src/main/assets/third_party](app/src/main/assets/third_party)
-klasöründedir. Native derleme notları: [docs/native-timeshift-poc.md](docs/native-timeshift-poc.md).
+The app code is licensed under [MIT](LICENSE). The bundled FFmpeg libraries are licensed under
+LGPL v2.1; their notices are in [app/src/main/assets/third_party](app/src/main/assets/third_party).
+Native build notes: [docs/native-timeshift-poc.md](docs/native-timeshift-poc.md).
 
-### Ekran görüntülerinde kullanılan açık içerik
+### Open content used in the screenshots
 
 - *Big Buck Bunny* © 2008 Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), peach.blender.org
 - *Elephants Dream* © 2006 Blender Foundation / Netherlands Media Art Institute, [CC BY](https://creativecommons.org/licenses/by/4.0/), orange.blender.org
@@ -136,5 +128,5 @@ klasöründedir. Native derleme notları: [docs/native-timeshift-poc.md](docs/na
 - *Spring* © 2019 Blender Animation Studio, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), blender.org
 - *Caminandes: Llama Drama* © 2013 Pablo Vazquez / Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), caminandes.com
 
-Afiş görselleri Wikimedia Commons'tan alınmış, boyutlandırılmıştır. Kanal logoları ve diğer
-afişler bu proje için üretilmiş kurgusal görsellerdir.
+Poster images were taken from Wikimedia Commons and resized. Channel logos and the other
+posters are fictional images made for this project.

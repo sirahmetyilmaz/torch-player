@@ -38,6 +38,7 @@ import com.iptvplayerrec.data.epg.EpgCacheWriter
 import com.iptvplayerrec.data.epg.EpgPolicy
 import com.iptvplayerrec.data.epg.EpgChannelMatcher
 import com.iptvplayerrec.data.local.EpgNowNext
+import com.iptvplayerrec.data.local.EpgProgramEntity
 import com.iptvplayerrec.playback.LiveBrowseContext
 import com.iptvplayerrec.playback.LiveChannelDirection
 import com.iptvplayerrec.playback.WatchProgressPolicy
@@ -401,9 +402,37 @@ class XtreamRepository(
     suspend fun getLiveChannel(profileId: Long, streamId: Long): XtreamLiveEntity? =
         dao.getLive(profileId, streamId)
     fun observeLiveEpg(profileId: Long, streamId: Long, nowMs: Long): Flow<EpgNowNext?> = flow {
-        val epgId = EpgChannelMatcher.xtream(dao.getLive(profileId, streamId)?.epgChannelId)
-        if (epgId == null) emit(null)
-        else emitAll(database.epgDao().observeNowNext(profileId, epgId, nowMs))
+        emitAll(database.epgDao().observeNowNext(profileId, guideChannelId(dao.getLive(profileId, streamId), streamId), nowMs))
+    }
+
+    /** EPG key of a live stream: its XMLTV id, or a per-stream key for listings fetched one by one. */
+    private fun guideChannelId(live: XtreamLiveEntity?, streamId: Long): String =
+        EpgChannelMatcher.xtream(live?.epgChannelId) ?: "$SHORT_EPG_PREFIX$streamId"
+
+    private val shortEpgAttempts = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Fills a guide row from the provider's per-stream EPG when the XMLTV file has nothing for it
+     * (missing or mismatched epg_channel_id, or an XMLTV download that failed). Tried at most once
+     * every [SHORT_EPG_RETRY_MS] per stream.
+     */
+    suspend fun ensureGuide(profileId: Long, streamId: Long, fromMs: Long, toMs: Long, nowMs: Long = System.currentTimeMillis()) {
+        val key = "$profileId:$streamId"
+        val last = shortEpgAttempts[key]
+        if (last != null && nowMs - last < SHORT_EPG_RETRY_MS) return
+        val epgDao = database.epgDao()
+        val live = dao.getLive(profileId, streamId) ?: return
+        val channelId = guideChannelId(live, streamId)
+        if (epgDao.countInRange(profileId, channelId, fromMs, toMs) > 0) return
+        shortEpgAttempts[key] = nowMs
+        val profile = requireXtreamProfile(profileId)
+        val listings = runCatching {
+            apiClient.fetchShortEpg(requireNotNull(profile.serverUrl), credentials(profile), streamId, SHORT_EPG_LIMIT)
+        }.getOrDefault(emptyList())
+        if (listings.isEmpty()) return
+        epgDao.upsertPrograms(
+            listings.map { EpgProgramEntity(profileId, channelId, it.startMs, it.endMs, it.title, null, it.description) },
+        )
     }
     fun observeLivePreview(
         profileId: Long,
@@ -580,6 +609,27 @@ class XtreamRepository(
         profileDao.deleteRecentLiveChannel(profileId, streamId.toString())
     }
 
+    /** EPG title of the program starting at [startMs] on a stream, if cached. */
+    suspend fun programTitle(profileId: Long, streamId: Long, startMs: Long): String? =
+        database.epgDao().program(profileId, guideChannelId(dao.getLive(profileId, streamId), streamId), startMs)?.title
+
+    /** Days the provider keeps this channel's archive, or null when it has none. */
+    suspend fun catchupDays(profileId: Long, streamId: Long): Int? =
+        dao.getLive(profileId, streamId)?.takeIf { it.tvArchive }?.let { (it.tvArchiveDuration ?: 0).takeIf { days -> days > 0 } ?: 1 }
+
+    suspend fun catchupPlayback(profileId: Long, streamId: Long, window: com.iptvplayerrec.playback.CatchupWindow): XtreamPlayback {
+        val profile = requireXtreamProfile(profileId)
+        val stream = requireNotNull(dao.getLive(profileId, streamId))
+        return XtreamPlayback(
+            title = stream.name,
+            url = com.iptvplayerrec.playback.CatchupUrls.xtream(
+                requireNotNull(profile.serverUrl), credentials(profile), streamId, window, dao.getAccount(profileId)?.serverTimezone,
+            ),
+            containerExtension = "ts",
+            artworkUrl = stream.streamIcon,
+        )
+    }
+
     suspend fun livePlayback(profileId: Long, streamId: Long): XtreamPlayback {
         val profile = requireXtreamProfile(profileId)
         val stream = requireNotNull(dao.getLive(profileId, streamId))
@@ -602,8 +652,10 @@ class XtreamRepository(
     }
 
     /** Programs of one live stream overlapping the guide window. */
-    fun observeGuide(profileId: Long, streamId: Long, fromMs: Long, toMs: Long) =
-        database.epgDao().observeXtreamGuide(profileId, streamId, fromMs, toMs)
+    fun observeGuide(profileId: Long, streamId: Long, fromMs: Long, toMs: Long): Flow<List<EpgProgramEntity>> = flow {
+        val channelId = guideChannelId(dao.getLive(profileId, streamId), streamId)
+        emitAll(database.epgDao().observeRange(profileId, channelId, fromMs, toMs))
+    }
 
     /** Channel typed on the remote: the provider number first, else the n-th channel in provider order. */
     suspend fun liveByNumber(profileId: Long, number: Int): XtreamLiveEntity? {
@@ -739,6 +791,9 @@ class XtreamRepository(
     }
 
     private companion object {
+        const val SHORT_EPG_PREFIX = "xs:"
+        const val SHORT_EPG_LIMIT = 16
+        const val SHORT_EPG_RETRY_MS = 30L * 60L * 1_000L
         const val HOME_PREVIEW_LIMIT = 14
         const val RECENT_LIVE_LIMIT = 20
         const val HOME_FILTER_SENTINEL = "__home_filter_none__"

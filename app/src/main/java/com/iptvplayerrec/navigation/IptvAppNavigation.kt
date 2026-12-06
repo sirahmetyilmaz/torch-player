@@ -7,6 +7,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Close
+import com.iptvplayerrec.ui.platform.tvFocusVisual
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,9 +62,42 @@ fun IptvAppNavigation(
     onPlayerExited: () -> Unit,
 ) {
     val navController = rememberNavController()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(Unit) { container.autoRefresher.runLoop() }
+    fun switchUser(userId: Long) {
+        scope.launch {
+            runCatching { container.userStateSwapper.switchTo(userId) }
+                .onSuccess { container.userProfileStore.setActive(userId) }
+            SessionFlags.userChosen = true
+            // Rebuild every screen so lists, favorites and categories follow the new viewer.
+            navController.navigate(Routes.STARTUP) {
+                popUpTo(navController.graph.id) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
     com.iptvplayerrec.ui.components.ProvideParentalLock(container.parentalLockStore) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.iptvplayerrec.feature.player.LocalSleepTimer provides container.sleepTimer,
+    ) {
+    Box(Modifier.fillMaxSize()) {
     NavHost(navController = navController, startDestination = Routes.STARTUP) {
         composable(Routes.STARTUP) {
+            val users by container.userProfileStore.profiles.collectAsState()
+            if (users.size > 1 && !SessionFlags.userChosen) {
+                val activeId by container.userProfileStore.activeId.collectAsState()
+                val pinGate = com.iptvplayerrec.ui.components.rememberPinGate()
+                com.iptvplayerrec.feature.settings.WhoIsWatchingScreen(
+                    users = users,
+                    activeId = activeId,
+                    onSelect = { user ->
+                        val leavingKid = container.userProfileStore.activeIsKid.value && user.id != activeId
+                        if (leavingKid) pinGate.run { switchUser(user.id) } else switchUser(user.id)
+                    },
+                )
+                return@composable
+            }
+            SessionFlags.userChosen = true
             val profiles by produceState<List<PlaylistProfileEntity>?>(null) {
                 container.playlistRepository.observeProfiles().collect { value = it }
             }
@@ -154,7 +196,7 @@ fun IptvAppNavigation(
                 )
             } else null
             val globalSearch = viewModel<com.iptvplayerrec.feature.search.GlobalSearchViewModel>(
-                key = "search-",
+                key = "search-$profileId",
                 factory = com.iptvplayerrec.feature.search.GlobalSearchViewModel.Factory(
                     container.playlistRepository,
                     container.xtreamRepository,
@@ -163,12 +205,16 @@ fun IptvAppNavigation(
                 ),
             )
             val epgGuide = viewModel<com.iptvplayerrec.feature.epg.EpgGuideViewModel>(
-                key = "guide-",
+                key = "guide-$profileId",
                 factory = com.iptvplayerrec.feature.epg.EpgGuideViewModel.Factory(
                     container.playlistRepository,
                     container.xtreamRepository,
                     profileId,
                     sourceType,
+                    com.iptvplayerrec.feature.epg.GuideReminders(
+                        container.reminderStore,
+                        container.reminderScheduler,
+                    ) { container.appSettingsStore.reminderLeadMinutes.value },
                 ),
             )
             LibraryHubScreen(
@@ -186,13 +232,16 @@ fun IptvAppNavigation(
                         launchSingleTop = true
                     }
                 },
-                onManageSources = { navController.navigate(Routes.SOURCES) },
+                onManageSources = { navController.navigate(Routes.SETTINGS) },
                 onM3uSelected = { id, context -> navController.navigate(Routes.player(id, context)) },
                 onXtreamLiveSelected = { id, context ->
                     navController.navigate(Routes.xtreamLivePlayer(profileId, id, context))
                 },
                 onMovieSelected = { navController.navigate(Routes.movieDetail(profileId, it)) },
                 onSeriesSelected = { navController.navigate(Routes.seriesDetail(profileId, it)) },
+                onCatchupSelected = { channelId, startMs, endMs ->
+                    navController.navigate(Routes.catchup(profileId, sourceType, channelId, startMs, endMs))
+                },
                 onContinueWatchingSelected = { item ->
                     when (runCatching { WatchProgressContentType.valueOf(item.contentType) }.getOrNull()) {
                         WatchProgressContentType.MOVIE ->
@@ -202,6 +251,15 @@ fun IptvAppNavigation(
                         null -> Unit
                     }
                 },
+            )
+        }
+
+        composable(Routes.SETTINGS) {
+            com.iptvplayerrec.feature.settings.SettingsScreen(
+                container = container,
+                onBack = { navController.popBackStack() },
+                onManageSources = { navController.navigate(Routes.SOURCES) },
+                onSwitchUser = ::switchUser,
             )
         }
 
@@ -418,6 +476,59 @@ fun IptvAppNavigation(
         }
 
         composable(
+            route = Routes.CATCHUP,
+            arguments = listOf(
+                navArgument("profileId") { type = NavType.LongType },
+                navArgument("sourceType") { type = NavType.StringType },
+                navArgument("channelId") { type = NavType.LongType },
+                navArgument("startMs") { type = NavType.LongType },
+                navArgument("endMs") { type = NavType.LongType },
+            ),
+        ) { entry ->
+            val arguments = requireNotNull(entry.arguments)
+            val profileId = arguments.getLong("profileId")
+            val catchupSource = arguments.getString("sourceType")
+            val channelId = arguments.getLong("channelId")
+            val window = com.iptvplayerrec.playback.CatchupWindow(arguments.getLong("startMs"), arguments.getLong("endMs"))
+            val player: com.iptvplayerrec.feature.player.CatchupPlayerViewModel = viewModel(
+                key = "catchup-$profileId-$channelId-${window.startMs}",
+                factory = com.iptvplayerrec.feature.player.CatchupPlayerViewModel.Factory(container::createPlayerController) {
+                    if (catchupSource == SourceType.XTREAM.name) {
+                        val programTitle = container.xtreamRepository.programTitle(profileId, channelId, window.startMs)
+                        val playback = container.xtreamRepository.catchupPlayback(profileId, channelId, window)
+                        com.iptvplayerrec.feature.player.CatchupPlayback(programTitle ?: playback.title, playback.url)
+                    } else {
+                        val programTitle = container.playlistRepository.programTitle(channelId, window.startMs)
+                        container.playlistRepository.catchupPlayback(channelId, window)?.let { (name, url) ->
+                            com.iptvplayerrec.feature.player.CatchupPlayback(programTitle ?: name, url)
+                        }
+                    }
+                },
+            )
+            val failed by player.failed.collectAsState()
+            val context = androidx.compose.ui.platform.LocalContext.current
+            LaunchedEffect(failed) {
+                if (failed) {
+                    android.widget.Toast.makeText(context, com.iptvplayerrec.R.string.catchup_unavailable, android.widget.Toast.LENGTH_LONG).show()
+                    onPlayerExited()
+                    navController.popBackStack()
+                }
+            }
+            ChannelPlayerScreen(
+                viewModel = player,
+                isFullscreen = isFullscreen,
+                onBack = {
+                    onPlayerExited()
+                    navController.popBackStack()
+                },
+                onFullscreenChange = onFullscreenChange,
+                supportsPictureInPicture = supportsPictureInPicture,
+                isInPictureInPicture = isInPictureInPicture,
+                onEnterPictureInPicture = onEnterPictureInPicture,
+            )
+        }
+
+        composable(
             route = Routes.XTREAM_MOVIE_PLAYER,
             arguments = xtreamPlayerArguments("streamId"),
         ) { entry ->
@@ -480,6 +591,80 @@ fun IptvAppNavigation(
             )
         }
     }
+    ReminderBanner(
+        modifier = Modifier.align(Alignment.TopCenter),
+        onWatch = { reminder ->
+            container.activeProfileStore.setActiveProfileId(reminder.profileId)
+            val destination = if (reminder.sourceType == SourceType.XTREAM.name) {
+                Routes.xtreamLivePlayer(reminder.profileId, reminder.channelId)
+            } else {
+                Routes.player(reminder.channelId)
+            }
+            navController.navigate(destination)
+        },
+    )
+    }
+    }
+    }
+}
+
+/** Set once the viewer has been picked in this process, so the picker only shows on start. */
+private object SessionFlags { var userChosen = false }
+
+@Composable
+private fun ReminderBanner(modifier: Modifier, onWatch: (com.iptvplayerrec.core.reminders.ProgramReminder) -> Unit) {
+    val due by com.iptvplayerrec.core.reminders.ReminderBus.due.collectAsState()
+    val reminder = due ?: return
+    LaunchedEffect(reminder) {
+        kotlinx.coroutines.delay(90_000L)
+        com.iptvplayerrec.core.reminders.ReminderBus.consume()
+    }
+    androidx.compose.material3.Surface(
+        modifier = modifier.padding(top = 24.dp, start = 16.dp, end = 16.dp),
+        shape = androidx.compose.material3.MaterialTheme.shapes.extraLarge,
+        color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHighest,
+        shadowElevation = 8.dp,
+    ) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Icon(
+                androidx.compose.material.icons.Icons.Outlined.NotificationsActive,
+                contentDescription = null,
+                tint = com.iptvplayerrec.ui.theme.RecTvColors.Gold,
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
+            androidx.compose.foundation.layout.Column(Modifier.widthIn(max = 420.dp)) {
+                androidx.compose.material3.Text(
+                    reminder.title,
+                    style = androidx.compose.material3.MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                )
+                androidx.compose.material3.Text(
+                    androidx.compose.ui.res.stringResource(com.iptvplayerrec.R.string.reminder_starting, reminder.channelName),
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                )
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+            androidx.compose.material3.Button(
+                onClick = {
+                    com.iptvplayerrec.core.reminders.ReminderBus.consume()
+                    onWatch(reminder)
+                },
+                modifier = Modifier.tvFocusVisual(),
+            ) { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(com.iptvplayerrec.R.string.reminder_watch)) }
+            androidx.compose.material3.IconButton(
+                onClick = com.iptvplayerrec.core.reminders.ReminderBus::consume,
+                modifier = Modifier.tvFocusVisual(),
+            ) {
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Outlined.Close,
+                    contentDescription = androidx.compose.ui.res.stringResource(com.iptvplayerrec.R.string.close),
+                )
+            }
+        }
     }
 }
 
@@ -509,6 +694,7 @@ private object Routes {
     const val STARTUP = "startup"
     const val SOURCE_ADD = "source/add"
     const val SOURCES = "sources"
+    const val SETTINGS = "settings"
     const val LIBRARY = "library/{profileId}"
     const val SOURCE_EDIT = "source/edit/{profileId}"
     const val PLAYER = "player/{channelId}?category={category}&favorites={favorites}"
@@ -519,6 +705,7 @@ private object Routes {
         "player/xtream/live/{profileId}/{streamId}?category={category}&favorites={favorites}"
     const val XTREAM_MOVIE_PLAYER = "player/xtream/movie/{profileId}/{streamId}"
     const val XTREAM_EPISODE_PLAYER = "player/xtream/episode/{profileId}/{episodeId}"
+    const val CATCHUP = "player/catchup/{profileId}/{sourceType}/{channelId}/{startMs}/{endMs}"
 
     fun library(profileId: Long) = "library/$profileId"
     fun sourceEdit(profileId: Long) = "source/edit/$profileId"
@@ -535,6 +722,8 @@ private object Routes {
     ) = "player/xtream/live/$profileId/$streamId" + context.query()
     fun xtreamMoviePlayer(profileId: Long, streamId: Long) = "player/xtream/movie/$profileId/$streamId"
     fun xtreamEpisodePlayer(profileId: Long, episodeId: Long) = "player/xtream/episode/$profileId/$episodeId"
+    fun catchup(profileId: Long, sourceType: SourceType, channelId: Long, startMs: Long, endMs: Long) =
+        "player/catchup/$profileId/${sourceType.name}/$channelId/$startMs/$endMs"
 }
 
 private fun LiveBrowseContext.query(): String = buildString {

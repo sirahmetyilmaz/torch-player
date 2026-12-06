@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -93,6 +94,7 @@ fun LibraryHubScreen(
     onMovieSelected: (Long) -> Unit,
     onSeriesSelected: (Long) -> Unit,
     onContinueWatchingSelected: (ContinueWatchingItem) -> Unit,
+    onCatchupSelected: (channelId: Long, startMs: Long, endMs: Long) -> Unit = { _, _, _ -> },
 ) {
     var destination by rememberSaveable(profile.id) { mutableStateOf(MainDestination.HOME) }
     var entryContext by rememberSaveable(profile.id, stateSaver = CatalogEntryContextSaver) {
@@ -178,6 +180,7 @@ fun LibraryHubScreen(
                 onOpenChannel = { id, liveContext ->
                     if (sourceType == SourceType.M3U) onM3uSelected(id, liveContext) else onXtreamLiveSelected(id, liveContext)
                 },
+                onCatchup = onCatchupSelected,
                 onClose = { guideOpen = false },
                 modifier = bodyModifier,
             )
@@ -305,8 +308,8 @@ fun LibraryHubScreen(
                 NavigationRailItem(
                     selected = false,
                     onClick = onManageSources,
-                    icon = { Icon(Icons.Outlined.ManageAccounts, contentDescription = null) },
-                    label = { Text(stringResource(R.string.sources), maxLines = 1) },
+                    icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                    label = { Text(stringResource(R.string.settings), maxLines = 1) },
                     modifier = Modifier.tvFocusVisual().padding(bottom = 12.dp),
                 )
             }
@@ -360,7 +363,7 @@ fun LibraryHubScreen(
                         }
                     }
                     IconButton(onClick = onManageSources, modifier = Modifier.tvFocusVisual()) {
-                        Icon(Icons.Outlined.ManageAccounts, contentDescription = stringResource(R.string.sources))
+                        Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings))
                     }
                 },
             )

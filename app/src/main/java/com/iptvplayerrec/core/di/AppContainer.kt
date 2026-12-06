@@ -21,6 +21,7 @@ import com.iptvplayerrec.ui.platform.DeviceFormFactor
 import com.iptvplayerrec.ui.platform.DeviceFormFactorDetector
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
+import kotlinx.coroutines.flow.stateIn
 
 interface AppContainer {
     val playlistRepository: PlaylistRepository
@@ -30,6 +31,15 @@ interface AppContainer {
     val displayPreferencesStore: DisplayPreferencesStore
     val categoryPreferencesStore: com.iptvplayerrec.core.settings.CategoryPreferencesStore
     val parentalLockStore: com.iptvplayerrec.core.settings.ParentalLockStore
+    val appSettingsStore: com.iptvplayerrec.core.settings.AppSettingsStore
+    val userProfileStore: com.iptvplayerrec.core.settings.UserProfileStore
+    val userStateSwapper: com.iptvplayerrec.data.local.UserStateSwapper
+    val reminderStore: com.iptvplayerrec.core.reminders.ReminderStore
+    val reminderScheduler: com.iptvplayerrec.core.reminders.ReminderScheduler
+    val sleepTimer: com.iptvplayerrec.playback.SleepTimer
+    val autoRefresher: com.iptvplayerrec.core.refresh.AutoRefresher
+    /** +18 filter as applied: the user switch, or always on for a kids profile. */
+    val effectiveHideAdultContent: kotlinx.coroutines.flow.StateFlow<Boolean>
     fun createPlayerController(): PlayerController
     fun createDirectPlayerController(): PlayerController
 }
@@ -50,7 +60,31 @@ class DefaultAppContainer(
         com.iptvplayerrec.core.settings.ParentalLockStore(applicationContext)
     }
     override val categoryPreferencesStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        com.iptvplayerrec.core.settings.CategoryPreferencesStore(applicationContext)
+        com.iptvplayerrec.core.settings.CategoryPreferencesStore(applicationContext, userProfileStore.activeId)
+    }
+    private val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    override val appSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        com.iptvplayerrec.core.settings.AppSettingsStore(applicationContext)
+    }
+    override val userProfileStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        com.iptvplayerrec.core.settings.UserProfileStore(applicationContext, applicationContext.getString(com.iptvplayerrec.R.string.main_user_name))
+    }
+    override val userStateSwapper by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        com.iptvplayerrec.data.local.UserStateSwapper(database)
+    }
+    override val reminderStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        com.iptvplayerrec.core.reminders.ReminderStore(applicationContext)
+    }
+    override val reminderScheduler by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        com.iptvplayerrec.core.reminders.ReminderScheduler(applicationContext, reminderStore)
+    }
+    override val autoRefresher by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        com.iptvplayerrec.core.refresh.AutoRefresher(appSettingsStore, playlistRepository, xtreamRepository)
+    }
+    override val sleepTimer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { com.iptvplayerrec.playback.SleepTimer(appScope) }
+    override val effectiveHideAdultContent: kotlinx.coroutines.flow.StateFlow<Boolean> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        kotlinx.coroutines.flow.combine(contentFilterStore.hideAdultContent, userProfileStore.activeIsKid) { hide, kid -> hide || kid }
+            .stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, contentFilterStore.hideAdultContent.value || userProfileStore.activeIsKid.value)
     }
     private val database by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         IptvDatabase.create(applicationContext)
@@ -69,7 +103,7 @@ class DefaultAppContainer(
         PlaylistRepository(
             database,
             playlistHttpClient,
-            hideAdultContent = contentFilterStore.hideAdultContent,
+            hideAdultContent = effectiveHideAdultContent,
             channelSort = displayPreferencesStore.channelSort,
             userHiddenCategories = categoryPreferencesStore::hiddenCategories,
         )
@@ -84,7 +118,7 @@ class DefaultAppContainer(
             database,
             XtreamApiClient(playlistHttpClient),
             credentialCipher,
-            hideAdultContent = contentFilterStore.hideAdultContent,
+            hideAdultContent = effectiveHideAdultContent,
             channelSort = displayPreferencesStore.channelSort,
             userHiddenCategories = categoryPreferencesStore::hiddenCategories,
         )

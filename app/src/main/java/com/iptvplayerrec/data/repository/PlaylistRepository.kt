@@ -122,8 +122,36 @@ class PlaylistRepository(
     suspend fun getChannel(channelId: Long): ChannelEntity? = dao.getChannel(channelId)
 
     /** Programs of one channel overlapping the guide window. */
-    fun observeGuide(channelId: Long, fromMs: Long, toMs: Long) =
-        database.epgDao().observeM3uGuide(channelId, fromMs, toMs)
+    fun observeGuide(channelId: Long, fromMs: Long, toMs: Long): Flow<List<com.iptvplayerrec.data.local.EpgProgramEntity>> = flow {
+        val channel = dao.getChannel(channelId)
+        val epgId = EpgChannelMatcher.m3u(channel?.tvgId)
+        if (channel == null || epgId == null) emit(emptyList())
+        else emitAll(database.epgDao().observeRange(channel.profileId, epgId, fromMs, toMs))
+    }
+
+    /** EPG title of the program starting at [startMs] on a channel, if cached. */
+    suspend fun programTitle(channelId: Long, startMs: Long): String? {
+        val channel = dao.getChannel(channelId) ?: return null
+        val epgId = EpgChannelMatcher.m3u(channel.tvgId) ?: return null
+        return database.epgDao().program(channel.profileId, epgId, startMs)?.title
+    }
+
+    /** Days of archive the playlist advertises for this channel, or null when it has no catch-up. */
+    suspend fun catchupDays(channelId: Long): Int? = dao.getChannel(channelId)
+        ?.takeIf { !it.catchupType.isNullOrBlank() || !it.catchupSource.isNullOrBlank() }
+        ?.let { it.catchupDays?.takeIf { days -> days > 0 } ?: com.iptvplayerrec.playback.CatchupUrls.DEFAULT_M3U_DAYS }
+
+    /** Title and archive URL for a past program of [channelId], or null when it cannot be built. */
+    suspend fun catchupPlayback(
+        channelId: Long,
+        window: com.iptvplayerrec.playback.CatchupWindow,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Pair<String, String>? {
+        val channel = dao.getChannel(channelId) ?: return null
+        val url = com.iptvplayerrec.playback.CatchupUrls.m3u(channel.streamUrl, channel.catchupType, channel.catchupSource, window, nowMs)
+            ?: return null
+        return channel.name to url
+    }
 
     /** Channel typed on the remote: the n-th live channel of the playlist (1-based). */
     suspend fun liveChannelByNumber(profileId: Long, number: Int): ChannelEntity? {

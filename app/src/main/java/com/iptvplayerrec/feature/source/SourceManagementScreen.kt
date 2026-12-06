@@ -132,17 +132,6 @@ fun SourceManagementScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "adult-content-filter") {
-                    val pinGate = com.iptvplayerrec.ui.components.rememberPinGate()
-                    AdultContentFilterCard(
-                        hideAdultContent = hideAdultContent,
-                        onChange = { hide ->
-                            // Loosening the filter is what the PIN protects; tightening never asks.
-                            if (hide) viewModel.setHideAdultContent(true) else pinGate.run { viewModel.setHideAdultContent(false) }
-                        },
-                    )
-                }
-                item(key = "parental-lock") { ParentalLockCard() }
                 items(profiles, key = { it.id }) { profile ->
                     SourceCard(
                         profile = profile,
@@ -178,7 +167,7 @@ fun SourceManagementScreen(
 }
 
 @Composable
-private fun ParentalLockCard() {
+internal fun ParentalLockCard() {
     val store = com.iptvplayerrec.ui.components.LocalParentalLock.current ?: return
     val hasPin by store.hasPin.collectAsStateWithLifecycle()
     val pinGate = com.iptvplayerrec.ui.components.rememberPinGate()
@@ -242,7 +231,7 @@ private fun ParentalLockCard() {
 }
 
 @Composable
-private fun AdultContentFilterCard(
+internal fun AdultContentFilterCard(
     hideAdultContent: Boolean,
     onChange: (Boolean) -> Unit,
 ) {

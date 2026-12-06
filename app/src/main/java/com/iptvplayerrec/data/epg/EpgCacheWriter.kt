@@ -15,7 +15,7 @@ class EpgCacheWriter(private val database: IptvDatabase, private val parser: Xml
         var parsedCount = 0
         dao.clearStaging(profileId)
         try {
-            parser.parse(stream, profileId) { item ->
+            parser.parse(stream.maybeGunzip(), profileId) { item ->
                 batch += item.toStaging(generation)
                 parsedCount++
                 if (batch.size == BATCH_SIZE) {
@@ -40,4 +40,14 @@ class EpgCacheWriter(private val database: IptvDatabase, private val parser: Xml
     }
     private fun EpgProgramEntity.toStaging(generation: String) = EpgProgramStagingEntity(profileId,generation,channelId,startTime,endTime,title,subtitle,description,category,episodeNum)
     private companion object { const val BATCH_SIZE = 250 }
+}
+
+/** EPG links often point at a .xml.gz file served without Content-Encoding: unpack it ourselves. */
+internal fun InputStream.maybeGunzip(): InputStream {
+    val buffered = if (markSupported()) this else java.io.BufferedInputStream(this)
+    buffered.mark(2)
+    val first = buffered.read()
+    val second = buffered.read()
+    buffered.reset()
+    return if (first == 0x1f && second == 0x8b) java.util.zip.GZIPInputStream(buffered, 64 * 1024) else buffered
 }

@@ -28,5 +28,13 @@ class IptvPlayerApplication : Application() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             TimeshiftSessionCleaner(File(cacheDir, "timeshift")).cleanup(emptySet())
         }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            // Alarms are lost on reboot and on app updates.
+            runCatching {
+                appContainer.reminderScheduler.rescheduleAll(appContainer.appSettingsStore.reminderLeadMinutes.value)
+            }
+            // Make sure the live tables hold the active viewer's rows (e.g. after a crash mid-switch).
+            runCatching { appContainer.userStateSwapper.switchTo(appContainer.userProfileStore.activeId.value) }
+        }
     }
 }

@@ -47,6 +47,28 @@ class XmltvParserTest {
         assertEquals(listOf("Geçerli"), parsed.map { it.title })
     }
 
+    @Test
+    fun `time formats seen in the wild are all understood`() {
+        val parser = XmltvParser()
+        val expected = epoch("20260816210000 +0300")
+        assertEquals(expected, parser.parseTime("20260816210000 +0300"))
+        assertEquals(expected, parser.parseTime("20260816210000+0300"))
+        assertEquals(expected, parser.parseTime("20260816210000 +03:00"))
+        assertEquals(expected, parser.parseTime("202608161800 Z"))
+        assertEquals(expected, parser.parseTime("20260816180000"))
+        assertNull(parser.parseTime("bozuk"))
+    }
+
+    @Test
+    fun `gzipped XMLTV is unpacked transparently`() = runBlocking {
+        val packed = java.io.ByteArrayOutputStream().also { out ->
+            java.util.zip.GZIPOutputStream(out).use { it.write(validXml().toByteArray()) }
+        }.toByteArray()
+        val parsed = mutableListOf<com.iptvplayerrec.data.local.EpgProgramEntity>()
+        XmltvParser().parse(ByteArrayInputStream(packed).maybeGunzip(), profileId = 1, parsed::add)
+        assertEquals(2, parsed.size)
+    }
+
     private fun xml(value: String) = ByteArrayInputStream(value.toByteArray())
     private fun epoch(value: String): Long =
         OffsetDateTime.parse(value, DateTimeFormatter.ofPattern("yyyyMMddHHmmss XX")).toInstant().toEpochMilli()

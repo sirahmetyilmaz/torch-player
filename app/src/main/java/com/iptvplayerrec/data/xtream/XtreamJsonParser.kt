@@ -176,6 +176,31 @@ class XtreamJsonParser {
         )
     }
 
+    /** `get_short_epg` answer: titles and descriptions come base64 encoded, times as unix seconds. */
+    fun parseShortEpg(json: String): List<XtreamEpgListing> {
+        val listings = JSONObject(json).optJSONArray("epg_listings") ?: return emptyList()
+        return buildList {
+            listings.forEachObject { item ->
+                runCatching {
+                    val start = item.flexibleLong("start_timestamp") ?: return@runCatching null
+                    val stop = item.flexibleLong("stop_timestamp") ?: return@runCatching null
+                    val title = item.flexibleString("title")?.let(::decodeBase64Text) ?: return@runCatching null
+                    if (stop <= start) null
+                    else XtreamEpgListing(
+                        title = title,
+                        description = item.flexibleString("description")?.let(::decodeBase64Text),
+                        startMs = start * 1_000L,
+                        endMs = stop * 1_000L,
+                    )
+                }.getOrNull()?.let(::add)
+            }
+        }
+    }
+
+    private fun decodeBase64Text(value: String): String? = runCatching {
+        String(android.util.Base64.decode(value, android.util.Base64.DEFAULT), Charsets.UTF_8)
+    }.getOrDefault(value).trim().takeIf(String::isNotEmpty)
+
     private fun <T> parseArray(json: String, mapper: (JSONObject) -> T?): List<T> {
         val array = JSONArray(json)
         return buildList {
@@ -185,6 +210,8 @@ class XtreamJsonParser {
 }
 
 class XtreamProtocolException : Exception()
+
+data class XtreamEpgListing(val title: String, val description: String?, val startMs: Long, val endMs: Long)
 
 private fun JSONObject.flexibleString(key: String): String? {
     val value = opt(key)

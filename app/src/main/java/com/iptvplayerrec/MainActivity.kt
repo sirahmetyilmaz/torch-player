@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
         )
         deviceFormFactor = DeviceFormFactorDetector.fromConfiguration(resources.configuration)
         val container = (application as IptvPlayerApplication).appContainer
+        handleReminderIntent(intent)
         setContent {
             CompositionLocalProvider(LocalDeviceFormFactor provides deviceFormFactor) {
                 IptvPlayerTheme {
@@ -54,6 +55,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleReminderIntent(intent)
+    }
+
+    /** A tapped reminder notification asks the UI to offer that channel. */
+    private fun handleReminderIntent(intent: android.content.Intent?) {
+        val key = intent?.getStringExtra(com.iptvplayerrec.core.reminders.ReminderScheduler.EXTRA_KEY) ?: return
+        intent.removeExtra(com.iptvplayerrec.core.reminders.ReminderScheduler.EXTRA_KEY)
+        val container = (application as IptvPlayerApplication).appContainer
+        container.reminderStore.find(key)?.let(com.iptvplayerrec.core.reminders.ReminderBus::post)
     }
 
     override fun onPictureInPictureModeChanged(

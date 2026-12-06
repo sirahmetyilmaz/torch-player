@@ -36,9 +36,22 @@ class XmltvParser {
         else EpgProgramEntity(profileId, channel, start, end, title, subtitle, desc, category, episode)
     }.getOrNull()
 
-    private fun parseTime(value: String?): Long? = runCatching {
-        val normalized = value?.trim()?.replace(Regex("\\s+"), " ")
-            ?.replace(Regex(" Z$"), " +0000") ?: return null
-        SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).apply { isLenient = false }.parse(normalized)?.time
+    /**
+     * XMLTV times: `20241206183000 +0300`, also seen without the space, with `+03:00`, with `Z`,
+     * as bare minutes (`202412061830`) or with no zone at all (read as UTC, as the spec says).
+     */
+    internal fun parseTime(value: String?): Long? = runCatching {
+        val match = TIME.matchEntire(value?.trim() ?: return null) ?: return null
+        val (digits, zone) = match.destructured
+        val stamp = digits.padEnd(14, '0')
+        val offset = when {
+            zone.isEmpty() || zone.equals("Z", ignoreCase = true) -> "+0000"
+            else -> zone.replace(":", "")
+        }
+        SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).apply { isLenient = false }.parse("$stamp $offset")?.time
     }.getOrNull()
+
+    private companion object {
+        val TIME = Regex("""(\d{12}|\d{14})\s*(Z|[+-]\d{2}:?\d{2})?""", RegexOption.IGNORE_CASE)
+    }
 }

@@ -113,6 +113,51 @@ class XtreamRepositoryDatabaseTest {
         assertFalse(repository.refreshEpg(profileId, force = false, nowMs = now + 1_000))
     }
 
+    @Test
+    fun `each viewer keeps their own favorites`() = runBlocking {
+        val profileId = repository.addSource("Kaynak", "http://example.test", "user", "pass")
+        repository.refresh(profileId) {}
+        val swapper = com.iptvplayerrec.data.local.UserStateSwapper(database)
+        repository.toggleFavorite(profileId, ContentType.MOVIE, 20, true)
+
+        swapper.switchTo(1)
+        assertEquals(1L, swapper.checkedOutUser())
+        assertTrue(loadMovies(profileId, favorites = true).isEmpty())
+        repository.toggleFavorite(profileId, ContentType.LIVE, 10, true)
+
+        swapper.switchTo(0)
+        assertEquals(1, loadMovies(profileId, favorites = true).size)
+        assertTrue(loadLive(profileId, favorites = true).isEmpty())
+
+        swapper.switchTo(1)
+        assertTrue(loadMovies(profileId, favorites = true).isEmpty())
+        assertEquals(1, loadLive(profileId, favorites = true).size)
+
+        swapper.switchTo(0)
+        swapper.forget(1)
+        swapper.switchTo(1)
+        assertTrue("forgotten viewer starts empty", loadLive(profileId, favorites = true).isEmpty())
+    }
+
+    @Test
+    fun `guide falls back to the per stream EPG when XMLTV has nothing`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val profileId = repository.addSource("EPG", "http://example.test", "user", "pass")
+        repository.refresh(profileId) {}
+        service.shortEpg = listOf(
+            com.iptvplayerrec.data.xtream.XtreamEpgListing("Haberler", "Gündem", now - 600_000, now + 1_200_000),
+            com.iptvplayerrec.data.xtream.XtreamEpgListing("Film", null, now + 1_200_000, now + 5_000_000),
+        )
+
+        repository.ensureGuide(profileId, 10, now - 1_800_000, now + 14_400_000, nowMs = now)
+        repository.ensureGuide(profileId, 10, now - 1_800_000, now + 14_400_000, nowMs = now + 1_000)
+
+        assertEquals(1, service.shortEpgCalls)
+        val row = repository.observeGuide(profileId, 10, now - 1_800_000, now + 14_400_000).first()
+        assertEquals(listOf("Haberler", "Film"), row.map { it.title })
+        assertEquals("Haberler", repository.observeLiveEpg(profileId, 10, now).first()?.currentTitle)
+    }
+
     private fun xmltv(now: Long): String {
         fun stamp(value: Long) = java.time.Instant.ofEpochMilli(value)
             .atOffset(java.time.ZoneOffset.UTC)
@@ -543,6 +588,8 @@ private class FakeXtreamService : XtreamService {
     var movieDetailCalls = 0
     var seriesInfoCalls = 0
     var xmltv: String? = null
+    var shortEpg: List<com.iptvplayerrec.data.xtream.XtreamEpgListing> = emptyList()
+    var shortEpgCalls = 0
     val account = XtreamAccount(true, "Active", null, null, 1, 2, "Europe/Istanbul", listOf("ts"))
     var catalog = XtreamCatalog(
         account = account,
@@ -569,6 +616,8 @@ private class FakeXtreamService : XtreamService {
     ) {
         consume(ByteArrayInputStream(requireNotNull(xmltv).toByteArray()))
     }
+    override suspend fun fetchShortEpg(serverUrl: String, credentials: XtreamCredentials, streamId: Long, limit: Int) =
+        shortEpg.also { shortEpgCalls++ }
     override suspend fun fetchCatalog(serverUrl: String, credentials: XtreamCredentials, account: XtreamAccount): XtreamCatalog {
         if (failCatalog) throw XtreamApiException(XtreamFailure.UNREACHABLE)
         return catalog

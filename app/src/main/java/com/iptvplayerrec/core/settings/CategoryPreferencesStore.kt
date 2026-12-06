@@ -5,23 +5,28 @@ import com.iptvplayerrec.data.m3u.ContentType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 
 /**
  * Per source and per section category choices: hidden categories, pinned categories (in pin
  * order) and the last opened category. Ids are Xtream provider category ids or M3U group names.
  */
-class CategoryPreferencesStore(context: Context) {
+class CategoryPreferencesStore(
+    context: Context,
+    /** Viewer whose choices are read and written; the main viewer (0) keeps the original keys. */
+    private val activeUser: StateFlow<Long> = MutableStateFlow(0L),
+) {
     private val preferences = context.applicationContext.getSharedPreferences("category_preferences", Context.MODE_PRIVATE)
 
     /** Bumped on every write so observers re-read. */
     private val version = MutableStateFlow(0)
 
     fun hiddenCategories(profileId: Long, type: ContentType): Flow<Set<String>> =
-        version.map { hiddenNow(profileId, type) }.distinctUntilChanged()
+        combine(version, activeUser) { _, _ -> hiddenNow(profileId, type) }.distinctUntilChanged()
 
     fun pinnedCategories(profileId: Long, type: ContentType): Flow<List<String>> =
-        version.map { pinnedNow(profileId, type) }.distinctUntilChanged()
+        combine(version, activeUser) { _, _ -> pinnedNow(profileId, type) }.distinctUntilChanged()
 
     fun hiddenNow(profileId: Long, type: ContentType): Set<String> =
         decode(preferences.getString(key(KIND_HIDDEN, profileId, type), null)).toSet()
@@ -58,7 +63,10 @@ class CategoryPreferencesStore(context: Context) {
         edit.apply()
     }
 
-    private fun key(kind: String, profileId: Long, type: ContentType) = "$kind:$profileId:${type.name}"
+    private fun key(kind: String, profileId: Long, type: ContentType): String {
+        val user = activeUser.value
+        return if (user == 0L) "$kind:$profileId:${type.name}" else "u$user:$kind:$profileId:${type.name}"
+    }
 
     private companion object {
         const val KIND_HIDDEN = "hidden"

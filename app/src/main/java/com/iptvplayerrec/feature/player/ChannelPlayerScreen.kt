@@ -59,6 +59,7 @@ import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.CastConnected
 import androidx.compose.material3.Button
@@ -198,6 +199,9 @@ fun ChannelPlayerScreen(
     val canSeek = canVodSeek || canTimeshiftSeek
     val seekDurationMs = if (canTimeshiftSeek) timeshift.windowEndMs else snapshot.durationMs
     val isRecovering = recoveryState is PlaybackRecoveryUiState.Reconnecting
+    val sleepTimer = LocalSleepTimer.current
+    val sleepRemaining by (sleepTimer?.remainingMs ?: remember { kotlinx.coroutines.flow.MutableStateFlow<Long?>(null) })
+        .collectAsStateWithLifecycle()
 
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
     var controlsLocked by rememberSaveable { mutableStateOf(false) }
@@ -228,6 +232,17 @@ fun ChannelPlayerScreen(
     fun handleBack() {
         viewModel.onPlayerLeaving()
         onBack()
+    }
+
+    if (sleepTimer != null) {
+        val expiredAtOpen = remember { sleepTimer.expired.value }
+        val expired by sleepTimer.expired.collectAsStateWithLifecycle()
+        LaunchedEffect(expired) {
+            if (expired != expiredAtOpen) {
+                viewModel.controller.pause()
+                handleBack()
+            }
+        }
     }
 
     fun handlePrioritizedBack() {
@@ -678,6 +693,24 @@ fun ChannelPlayerScreen(
             ChannelChangeOverlay(it, Modifier.align(Alignment.Center))
         }
 
+        sleepRemaining?.takeIf { it <= 60_000L }?.let { left ->
+            Surface(
+                Modifier.align(Alignment.TopCenter).padding(top = 28.dp),
+                shape = MaterialTheme.shapes.large,
+                color = Color.Black.copy(alpha = 0.8f),
+            ) {
+                Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Bedtime, contentDescription = null, tint = Color.White)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        stringResource(R.string.sleep_timer_closing, (left / 1_000L).toInt()),
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+            }
+        }
+
         if (typedChannelNumber.isNotEmpty()) {
             ChannelNumberOverlay(
                 typedChannelNumber,
@@ -790,6 +823,18 @@ fun ChannelPlayerScreen(
             },
             onSubtitlesOff = {
                 viewModel.controller.disableTextTracks()
+                activeSheet = null
+                showControls()
+            },
+            sleepRemainingMs = sleepRemaining,
+            sleepAvailable = sleepTimer != null,
+            programEndMs = epgNowNext?.currentEnd?.takeIf { contentType == PlayerContentType.LIVE },
+            onSleep = { choice ->
+                when (choice) {
+                    null -> sleepTimer?.cancel()
+                    SLEEP_UNTIL_PROGRAM_END -> epgNowNext?.currentEnd?.let { sleepTimer?.startUntil(it) }
+                    else -> sleepTimer?.start(choice)
+                }
                 activeSheet = null
                 showControls()
             },
@@ -1295,6 +1340,10 @@ private fun PlayerOptionsSheet(
     onSelectTrack: (PlayerTrackType, PlayerTrackOption) -> Unit,
     onDefaultTrack: (PlayerTrackType) -> Unit,
     onSubtitlesOff: () -> Unit,
+    sleepRemainingMs: Long?,
+    sleepAvailable: Boolean,
+    programEndMs: Long?,
+    onSleep: (Int?) -> Unit,
 ) {
     val maxContentHeight = (LocalConfiguration.current.screenHeightDp * 0.65f).dp
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
@@ -1341,6 +1390,18 @@ private fun PlayerOptionsSheet(
                     item {
                         SheetAction(Icons.Outlined.Info, stringResource(R.string.stream_information)) {
                             onOpenSheet(PlayerMenuPage.INFO)
+                        }
+                    }
+                    if (sleepAvailable) {
+                        item {
+                            ListItem(
+                                headlineContent = { Text(stringResource(R.string.sleep_timer)) },
+                                supportingContent = sleepRemainingMs?.let { left ->
+                                    { Text(stringResource(R.string.sleep_timer_left, formatMediaTime(left))) }
+                                },
+                                leadingContent = { Icon(Icons.Outlined.Bedtime, contentDescription = null) },
+                                modifier = Modifier.tvFocusVisual().clickable { onOpenSheet(PlayerMenuPage.SLEEP) },
+                            )
                         }
                     }
                     if (showLockAction) {
@@ -1390,6 +1451,23 @@ private fun PlayerOptionsSheet(
                 onClose = onDismiss,
                 maxHeight = maxContentHeight,
             )
+            PlayerMenuPage.SLEEP -> {
+                SheetTitle(stringResource(R.string.sleep_timer), true, { onOpenSheet(PlayerMenuPage.MAIN) }, onDismiss)
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = maxContentHeight),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                ) {
+                    item { RadioRow(stringResource(R.string.sleep_timer_off), sleepRemainingMs == null) { onSleep(null) } }
+                    if (programEndMs != null && programEndMs > System.currentTimeMillis()) {
+                        item {
+                            RadioRow(stringResource(R.string.sleep_timer_program_end), false) { onSleep(SLEEP_UNTIL_PROGRAM_END) }
+                        }
+                    }
+                    items(com.iptvplayerrec.playback.SleepTimer.MINUTE_OPTIONS) { minutes ->
+                        RadioRow(stringResource(R.string.minutes_short, minutes), false) { onSleep(minutes) }
+                    }
+                }
+            }
             PlayerMenuPage.INFO -> MediaInfoSheet(
                 mediaInfo = mediaInfo,
                 onBack = { onOpenSheet(PlayerMenuPage.MAIN) },
@@ -1804,3 +1882,9 @@ private val TV_REMOTE_INTERACTION_KEYS = setOf(
     android.view.KeyEvent.KEYCODE_CHANNEL_UP,
     android.view.KeyEvent.KEYCODE_CHANNEL_DOWN,
 )
+
+/** Sleep-timer choice meaning "when the current program ends". */
+private const val SLEEP_UNTIL_PROGRAM_END = -1
+
+/** The app-wide sleep timer; null in previews and tests. */
+val LocalSleepTimer = androidx.compose.runtime.staticCompositionLocalOf<com.iptvplayerrec.playback.SleepTimer?> { null }

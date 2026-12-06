@@ -31,6 +31,7 @@ enum class PlayerMenuPage {
     SPEED,
     RESIZE,
     INFO,
+    SLEEP,
 }
 
 fun PlayerMenuPage.backDestination(): PlayerMenuPage? = when (this) {

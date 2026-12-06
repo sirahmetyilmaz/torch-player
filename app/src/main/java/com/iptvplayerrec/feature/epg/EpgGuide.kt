@@ -24,6 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.alpha
+import androidx.compose.runtime.produceState
+import com.iptvplayerrec.playback.CatchupUrls
+import com.iptvplayerrec.playback.CatchupWindow
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,6 +84,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import androidx.compose.material3.LinearProgressIndicator
 
 data class GuideChannel(val id: Long, val name: String, val logoUrl: String?)
 
@@ -109,12 +119,33 @@ internal fun guideSlots(programs: List<EpgProgramEntity>, window: GuideWindow): 
 
 internal const val GUIDE_HOURS = 4
 
+/** Reminder storage + alarms, as the guide needs them. */
+class GuideReminders(
+    private val store: com.iptvplayerrec.core.reminders.ReminderStore,
+    private val scheduler: com.iptvplayerrec.core.reminders.ReminderScheduler,
+    private val leadMinutes: () -> Int,
+) {
+    val keys: Flow<Set<String>> = store.reminders.map { list -> list.mapTo(HashSet()) { it.key } }
+    fun currentKeys(): Set<String> = store.reminders.value.mapTo(HashSet()) { it.key }
+
+    fun add(reminder: com.iptvplayerrec.core.reminders.ProgramReminder) {
+        store.add(reminder)
+        scheduler.schedule(reminder, leadMinutes())
+    }
+
+    fun remove(reminder: com.iptvplayerrec.core.reminders.ProgramReminder) {
+        scheduler.cancel(reminder)
+        store.remove(reminder.key)
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class EpgGuideViewModel(
     private val playlistRepository: PlaylistRepository,
     private val xtreamRepository: XtreamRepository,
     private val profileId: Long,
     private val sourceType: SourceType,
+    private val reminders: GuideReminders? = null,
 ) : ViewModel() {
     internal val window = GuideWindow.around(System.currentTimeMillis())
     private val mutableFavoritesOnly = MutableStateFlow(false)
@@ -131,6 +162,59 @@ class EpgGuideViewModel(
 
     fun setFavoritesOnly(value: Boolean) { mutableFavoritesOnly.value = value }
 
+    private val mutableRefreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = mutableRefreshing.asStateFlow()
+
+    init {
+        // The guide is only as good as the cached XMLTV: fetch it when it is missing or stale.
+        viewModelScope.launch {
+            mutableRefreshing.value = true
+            runCatching {
+                when (sourceType) {
+                    SourceType.M3U -> playlistRepository.refreshEpg(profileId)
+                    SourceType.XTREAM -> xtreamRepository.refreshEpg(profileId)
+                }
+            }
+            mutableRefreshing.value = false
+        }
+    }
+
+    /** Days of provider archive for a channel, null when it cannot be replayed. */
+    suspend fun catchupDays(channelId: Long): Int? = runCatching {
+        when (sourceType) {
+            SourceType.M3U -> playlistRepository.catchupDays(channelId)
+            SourceType.XTREAM -> xtreamRepository.catchupDays(profileId, channelId)
+        }
+    }.getOrNull()
+
+    val reminderKeys: StateFlow<Set<String>> = (reminders?.keys ?: MutableStateFlow(emptySet<String>()))
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, reminders?.currentKeys().orEmpty())
+
+    internal fun reminderFor(channel: GuideChannel, program: EpgProgramEntity) = com.iptvplayerrec.core.reminders.ProgramReminder(
+        profileId, sourceType.name, channel.id, channel.name, program.title, program.startTime, program.endTime,
+    )
+
+    /** Sets or clears the reminder of an upcoming program; returns whether it is now set. */
+    fun toggleReminder(channel: GuideChannel, program: EpgProgramEntity): Boolean {
+        val target = reminders ?: return false
+        val reminder = reminderFor(channel, program)
+        return if (reminder.key in target.currentKeys()) {
+            target.remove(reminder)
+            false
+        } else {
+            target.add(reminder)
+            true
+        }
+    }
+
+    /** Called when a row shows up: Xtream rows without XMLTV data get the provider's per-stream listing. */
+    fun ensureRow(channelId: Long) {
+        if (sourceType != SourceType.XTREAM) return
+        viewModelScope.launch {
+            runCatching { xtreamRepository.ensureGuide(profileId, channelId, window.startMs, window.endMs) }
+        }
+    }
+
     fun programs(channelId: Long): Flow<List<EpgProgramEntity>> = when (sourceType) {
         SourceType.M3U -> playlistRepository.observeGuide(channelId, window.startMs, window.endMs)
         SourceType.XTREAM -> xtreamRepository.observeGuide(profileId, channelId, window.startMs, window.endMs)
@@ -141,10 +225,11 @@ class EpgGuideViewModel(
         private val xtreamRepository: XtreamRepository,
         private val profileId: Long,
         private val sourceType: SourceType,
+        private val reminders: GuideReminders? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            EpgGuideViewModel(playlistRepository, xtreamRepository, profileId, sourceType) as T
+            EpgGuideViewModel(playlistRepository, xtreamRepository, profileId, sourceType, reminders) as T
     }
 }
 
@@ -154,6 +239,7 @@ private val timeFormat get() = SimpleDateFormat("HH:mm", Locale.getDefault())
 fun EpgGuideScreen(
     viewModel: EpgGuideViewModel,
     onOpenChannel: (Long, LiveBrowseContext) -> Unit,
+    onCatchup: (channelId: Long, startMs: Long, endMs: Long) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -172,6 +258,25 @@ fun EpgGuideScreen(
         timeline.scrollTo(with(density) { (dpPerMinute * (nowMinute - 15).coerceAtLeast(0)).roundToPx() })
     }
     val context = LiveBrowseContext(favorites = favoritesOnly)
+    val reminderKeys by viewModel.reminderKeys.collectAsStateWithLifecycle()
+    val androidContext = androidx.compose.ui.platform.LocalContext.current
+    val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
+    fun toggleReminder(channel: GuideChannel, program: EpgProgramEntity) {
+        val set = viewModel.toggleReminder(channel, program)
+        android.widget.Toast.makeText(
+            androidContext,
+            if (set) R.string.reminder_set else R.string.reminder_removed,
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+        if (set && android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(androidContext, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     Column(modifier.fillMaxSize()) {
         Row(
@@ -201,6 +306,10 @@ fun EpgGuideScreen(
                 modifier = Modifier.tvFocusVisual(),
             )
         }
+        val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+        if (refreshing) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen).height(2.dp))
+        }
         // Time ruler
         Row(Modifier.fillMaxWidth().height(28.dp)) {
             Spacer(Modifier.width(channelColumn))
@@ -225,6 +334,7 @@ fun EpgGuideScreen(
             ) {
                 items(count = channels.itemCount, key = { index -> channels[index]?.id ?: index }) { index ->
                     val channel = channels[index] ?: return@items
+                    LaunchedEffect(channel.id) { viewModel.ensureRow(channel.id) }
                     GuideRow(
                         channel = channel,
                         programs = remember(channel.id) { viewModel.programs(channel.id) },
@@ -235,6 +345,10 @@ fun EpgGuideScreen(
                         rowHeight = rowHeight,
                         nowMinute = nowMinute,
                         onOpen = { onOpenChannel(channel.id, context) },
+                        catchupDays = produceState<Int?>(null, channel.id) { value = viewModel.catchupDays(channel.id) }.value,
+                        onCatchup = { program -> onCatchup(channel.id, program.startTime, program.endTime) },
+                        hasReminder = { program -> viewModel.reminderFor(channel, program).key in reminderKeys },
+                        onToggleReminder = { program -> toggleReminder(channel, program) },
                     )
                 }
             }
@@ -273,8 +387,13 @@ private fun GuideRow(
     rowHeight: Dp,
     nowMinute: Int,
     onOpen: () -> Unit,
+    catchupDays: Int?,
+    onCatchup: (EpgProgramEntity) -> Unit,
+    hasReminder: (EpgProgramEntity) -> Boolean,
+    onToggleReminder: (EpgProgramEntity) -> Unit,
 ) {
     val list by programs.collectAsState(initial = emptyList())
+    val nowMs = window.startMs + nowMinute * 60_000L
     val slots = remember(list) { guideSlots(list, window) }
     Row(Modifier.fillMaxWidth().height(rowHeight)) {
         Row(
@@ -319,14 +438,25 @@ private fun GuideRow(
                 }
                 slots.forEach { slot ->
                     val airing = nowMinute in slot.startMinute until slot.startMinute + slot.lengthMinutes
+                    val replayable = !airing && slot.program.endTime <= nowMs &&
+                        CatchupUrls.isAvailable(catchupDays, CatchupWindow(slot.program.startTime, slot.program.endTime), nowMs)
                     ProgramCell(
                         slot = slot,
                         airing = airing,
+                        past = slot.program.endTime <= nowMs,
+                        replayable = replayable,
+                        reminder = hasReminder(slot.program),
                         modifier = Modifier
                             .offset(x = dpPerMinute * slot.startMinute)
                             .width(dpPerMinute * slot.lengthMinutes)
                             .fillMaxHeight(),
-                        onClick = onOpen,
+                        onClick = {
+                            when {
+                                replayable -> onCatchup(slot.program)
+                                slot.program.startTime > nowMs -> onToggleReminder(slot.program)
+                                else -> onOpen()
+                            }
+                        },
                     )
                 }
                 NowMarker(dpPerMinute * nowMinute)
@@ -336,7 +466,15 @@ private fun GuideRow(
 }
 
 @Composable
-private fun ProgramCell(slot: GuideSlot, airing: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun ProgramCell(
+    slot: GuideSlot,
+    airing: Boolean,
+    past: Boolean,
+    replayable: Boolean,
+    reminder: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier
@@ -350,7 +488,26 @@ private fun ProgramCell(slot: GuideSlot, airing: Boolean, modifier: Modifier, on
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
-        Column {
+        Column(Modifier.then(if (past && !replayable) Modifier.alpha(0.55f) else Modifier)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (reminder) {
+                    Icon(
+                        Icons.Outlined.NotificationsActive,
+                        contentDescription = stringResource(R.string.reminders),
+                        modifier = Modifier.size(14.dp),
+                        tint = RecTvColors.Gold,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
+                if (replayable) {
+                    Icon(
+                        Icons.Outlined.Replay,
+                        contentDescription = stringResource(R.string.catchup_watch),
+                        modifier = Modifier.size(14.dp),
+                        tint = RecTvColors.Violet,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
             Text(
                 slot.program.title,
                 style = MaterialTheme.typography.labelLarge,
@@ -359,6 +516,7 @@ private fun ProgramCell(slot: GuideSlot, airing: Boolean, modifier: Modifier, on
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            }
             Text(
                 "${timeFormat.format(Date(slot.program.startTime))} – ${timeFormat.format(Date(slot.program.endTime))}",
                 style = MaterialTheme.typography.labelSmall,

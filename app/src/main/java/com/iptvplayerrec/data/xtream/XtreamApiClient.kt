@@ -18,6 +18,8 @@ interface XtreamService {
     suspend fun fetchMovieDetail(serverUrl: String, credentials: XtreamCredentials, streamId: Long): XtreamMovieDetail
     suspend fun fetchSeriesInfo(serverUrl: String, credentials: XtreamCredentials, seriesId: Long): XtreamSeriesInfo
     suspend fun withXmltvStream(serverUrl: String, credentials: XtreamCredentials, consume: suspend (InputStream) -> Unit) { throw UnsupportedOperationException() }
+    suspend fun fetchShortEpg(serverUrl: String, credentials: XtreamCredentials, streamId: Long, limit: Int): List<XtreamEpgListing> =
+        throw UnsupportedOperationException()
 }
 
 class XtreamApiClient(
@@ -70,6 +72,17 @@ class XtreamApiClient(
         )
     }
 
+    override suspend fun fetchShortEpg(
+        serverUrl: String,
+        credentials: XtreamCredentials,
+        streamId: Long,
+        limit: Int,
+    ): List<XtreamEpgListing> = withContext(Dispatchers.IO) {
+        parser.parseShortEpg(
+            execute(serverUrl, credentials, "get_short_epg", "stream_id" to streamId.toString(), "limit" to limit.toString()),
+        )
+    }
+
     override suspend fun fetchMovieDetail(
         serverUrl: String,
         credentials: XtreamCredentials,
@@ -91,8 +104,9 @@ class XtreamApiClient(
         credentials: XtreamCredentials,
         action: String?,
         extra: Pair<String, String>?,
+        vararg more: Pair<String, String>,
     ): String {
-        val url = buildApiUrl(serverUrl, credentials, action, extra)
+        val url = buildApiUrl(serverUrl, credentials, action, listOfNotNull(extra) + more)
         val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
         try {
             httpClient.newCall(request).execute().use { response ->
@@ -119,7 +133,7 @@ class XtreamApiClient(
         serverUrl: String,
         credentials: XtreamCredentials,
         action: String?,
-        extra: Pair<String, String>?,
+        extras: List<Pair<String, String>>,
     ): HttpUrl {
         val base = normalizeServerUrl(serverUrl).toHttpUrlOrNull()
             ?: throw XtreamApiException(XtreamFailure.INVALID_SERVER)
@@ -129,7 +143,7 @@ class XtreamApiClient(
             .addQueryParameter("password", credentials.password)
             .apply {
                 action?.let { addQueryParameter("action", it) }
-                extra?.let { addQueryParameter(it.first, it.second) }
+                extras.forEach { addQueryParameter(it.first, it.second) }
             }
             .build()
     }

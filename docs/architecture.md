@@ -114,7 +114,7 @@ değiştirilebilir. Bu izin IPTV uyumluluğu için bilinçli bir karardır. HTTP
 Android sistem CA deposu ve standart sertifika doğrulaması korunur; özel CA,
 sertifika gevşetme veya hostname bypass uygulanmaz.
 
-Oynatıcı `DefaultHttpDataSource`, `IPTVPlayerRec/0.1 Media3` User-Agent'i, Media3
+Oynatıcı `DefaultHttpDataSource`, `TorchPlayer/1.0 Media3` User-Agent'i, Media3
 varsayılan LoadControl'u ve same-protocol redirect politikası kullanır. Deneysel
 transport, VLC header ve buffer A/B profilleri üretim kaynak ağacından kaldırılmıştır.
 

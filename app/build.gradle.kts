@@ -15,11 +15,11 @@ plugins {
 }
 
 android {
-    namespace = "com.iptvplayerrec"
+    namespace = "com.recthor.torchplayer"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.iptvplayerrec"
+        applicationId = "com.recthor.torchplayer"
         minSdk = 23
         targetSdk = 37
         versionCode = 1

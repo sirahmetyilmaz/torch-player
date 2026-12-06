@@ -565,7 +565,7 @@ RemuxSession* create_session(
 }  // namespace
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_iptvplayerrec_playback_timeshift_NativeTimeshiftBridge_createFile(
+Java_com_recthor_torchplayer_playback_timeshift_NativeTimeshiftBridge_createFile(
     JNIEnv* env,
     jobject,
     jstring input_path,
@@ -583,7 +583,7 @@ Java_com_iptvplayerrec_playback_timeshift_NativeTimeshiftBridge_createFile(
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_iptvplayerrec_playback_timeshift_NativeTimeshiftBridge_createStream(
+Java_com_recthor_torchplayer_playback_timeshift_NativeTimeshiftBridge_createStream(
     JNIEnv* env,
     jobject,
     jobject input_stream,
@@ -619,7 +619,7 @@ Java_com_iptvplayerrec_playback_timeshift_NativeTimeshiftBridge_createStream(
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_iptvplayerrec_playback_timeshift_NativeTimeshiftBridge_run(JNIEnv* env, jobject, jlong handle) {
+Java_com_recthor_torchplayer_playback_timeshift_NativeTimeshiftBridge_run(JNIEnv* env, jobject, jlong handle) {
     auto* session = reinterpret_cast<RemuxSession*>(handle);
     if (session == nullptr) return -static_cast<int>(NativeStep::InputContextAlloc);
     session->run_environment = env;
@@ -629,7 +629,7 @@ Java_com_iptvplayerrec_playback_timeshift_NativeTimeshiftBridge_run(JNIEnv* env,
 }
 
 extern "C" JNIEXPORT jlongArray JNICALL
-Java_com_iptvplayerrec_playback_timeshift_NativeTimeshiftBridge_diagnostic(
+Java_com_recthor_torchplayer_playback_timeshift_NativeTimeshiftBridge_diagnostic(
     JNIEnv* env,
     jobject,
     jlong handle
@@ -665,13 +665,13 @@ Java_com_iptvplayerrec_playback_timeshift_NativeTimeshiftBridge_diagnostic(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_iptvplayerrec_playback_timeshift_NativeTimeshiftBridge_requestStop(JNIEnv*, jobject, jlong handle) {
+Java_com_recthor_torchplayer_playback_timeshift_NativeTimeshiftBridge_requestStop(JNIEnv*, jobject, jlong handle) {
     auto* session = reinterpret_cast<RemuxSession*>(handle);
     if (session != nullptr) session->stop_requested.store(true);
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_iptvplayerrec_playback_timeshift_NativeTimeshiftBridge_copiedStreamCount(
+Java_com_recthor_torchplayer_playback_timeshift_NativeTimeshiftBridge_copiedStreamCount(
     JNIEnv*, jobject, jlong handle
 ) {
     auto* session = reinterpret_cast<RemuxSession*>(handle);
@@ -679,7 +679,7 @@ Java_com_iptvplayerrec_playback_timeshift_NativeTimeshiftBridge_copiedStreamCoun
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_iptvplayerrec_playback_timeshift_NativeTimeshiftBridge_release(JNIEnv* env, jobject, jlong handle) {
+Java_com_recthor_torchplayer_playback_timeshift_NativeTimeshiftBridge_release(JNIEnv* env, jobject, jlong handle) {
     auto* session = reinterpret_cast<RemuxSession*>(handle);
     if (session == nullptr) return;
     if (session->input_stream != nullptr) env->DeleteGlobalRef(session->input_stream);

@@ -77,7 +77,7 @@ Minimum Android 6.0 (API 23). `arm64-v8a` ve `armeabi-v7a` cihazlar desteklenir.
 ## Mimari
 
 ```
-app/src/main/java/com/iptvplayerrec/
+app/src/main/java/com/recthor/torchplayer/
 ├── core/        DI container, ayarlar, kullanıcı profilleri, hatırlatıcılar, otomatik yenileme
 ├── data/        Room veritabanı, M3U parser, Xtream API istemcisi, XMLTV parser, repository'ler
 ├── feature/     Compose ekranları: home, live, movies, series, epg, player, settings, source
